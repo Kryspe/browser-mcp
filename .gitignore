@@ -1,0 +1,4 @@
+node_modules/
+extension/config.js
+*.xpi
+web-ext-artifacts/

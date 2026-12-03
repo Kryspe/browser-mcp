@@ -1,0 +1,56 @@
+# Tool reference
+
+Every tool also accepts `browser` (optional when only one browser is connected): the name (`firefox`, `librewolf`, case-insensitive substring) or the start of the `id` shown by `browsers`. Most tools accept `tabId`; if omitted they act on the active tab of the last focused window. Tab ids differ between browsers and change after a restart.
+
+Targets: element tools take one of `ref` (from `snapshot`, like `e12`), `selector` (CSS) or `text` (visible text, `click`/`hover`/`trusted_click` only), plus an optional `index` for the nth match.
+
+## Reading and navigation
+
+| Tool | Parameters | Notes |
+|---|---|---|
+| `browsers` | - | Connected browsers with name, id, pid, user agent |
+| `tabs` | - | All tabs: id, title, url, active, window. Can be long |
+| `open` | `url`, `tabId?`, `newTab?` (default true) | Waits for the page to load |
+| `navigate` | `url`, `tabId?` | Load a URL in a tab |
+| `go` | `action`: back, forward, reload | |
+| `activate` / `close` | `tabId` | |
+| `snapshot` | `tabId?`, `maxChars?` (1000-200000, default 20000) | Page as text. Interactive elements get `[eN]` refs. Refs stop working after navigation (the error says so): snapshot again |
+| `screenshot` | `tabId?`, `scale?` (0.2-1, default 0.7), `format?` (jpeg default, png) | Visible part of the tab; activates the tab first |
+| `wait` | `text?` or `selector?`, `timeoutMs?` (max 40000) | Returns whether it appeared |
+| `eval` | `code`, `tabId?` | Runs in the content-script world with full DOM access; page globals via `window.wrappedJSObject`. The last expression is the result, promises are awaited |
+
+## Interacting (synthetic events)
+
+| Tool | Parameters | Notes |
+|---|---|---|
+| `click` | target, `double?`, `button?` (left, right) | Right click fires a `contextmenu` event, it does not open the browser's own menu |
+| `type` | `ref` or `selector`, `text`, `append?`, `submit?` | Replaces content unless `append`. `text` is the text to type here, not a locator. `submit` presses Enter |
+| `press` | `key`, optional target | e.g. `Enter`, `Escape`, `ArrowDown`, `Control+a` |
+| `scroll` | `direction` (up, down, top, bottom), `amount?` px, optional target | |
+| `hover` | target | Pointer-move events |
+| `drag` | target (source), `toRef`/`toSelector`/`toText`/`toIndex` | HTML5 drag and drop. Libraries that use raw mouse events will not react |
+
+All synthetic events have `isTrusted=false`.
+
+## Browser data
+
+| Tool | Parameters | Notes |
+|---|---|---|
+| `cookies` | `action` (list, set, remove), `url`, `domain`, `name`, `value`, `path`, `secure`, `httpOnly`, `sameSite`, `expires` (unix seconds), `includeValues?`, `limit?` | Values are **hidden unless `includeValues`**: they are login secrets |
+| `history` | `action` (search, delete), `query`, `maxResults`, `startTime` (ISO), `url` | `delete` removes one exact URL |
+| `bookmarks` | `action` (search, tree, add, remove), `query`, `title`, `url`, `id`, `parentId` | |
+| `downloads` | `action` (list, start, cancel, open), `url`, `filename`, `id`, `limit` | |
+| `windows` | `action` (list, create, close, focus, state), `windowId`, `url`, `state` | `state`: normal, minimized, maximized, fullscreen |
+
+## Trusted input (Linux + niri + wtype)
+
+Real OS key events, so pages see `isTrusted=true`. They focus the browser window, wait until the page reports focus, press the keys, check the result where possible, then give focus back. Calls are serialised. If anything cannot be confirmed, nothing is typed and an error explains why.
+
+| Tool | Parameters | Notes |
+|---|---|---|
+| `trusted_type` | `ref`/`selector` (optional), `text`, `append?`, `submit?` | With a target: focuses it, replaces its content (Ctrl+A) unless `append`, types, and verifies the field afterwards. Without a target: types into whatever has focus |
+| `trusted_click` | target | Focuses the element and presses Enter (links, buttons) or Space (checkboxes, radios, switches). Only for elements that can take keyboard focus |
+| `trusted_key` | `key`, optional target | Combos such as `Control+l`, `Alt+Left`, `Control+Shift+t`. Reaches browser UI and native dialogs too |
+| `trusted_text` | `text` | Raw text into whatever has focus, including the address bar (after `trusted_key Control+l`) or a file chooser |
+
+Not covered: mouse movement or clicks at screen coordinates, so canvas widgets, pointer-only controls and real drag operations still do not work.
