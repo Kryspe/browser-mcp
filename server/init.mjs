@@ -1,17 +1,14 @@
-// Creates the shared secret and the extension config. Re-running keeps the existing token.
-import fs from "node:fs";
-import os from "node:os";
+// Creates the secret token and a ready-to-load copy of the extension. Never prints the token.
+//   node init.mjs             -> copy to the stable folder (default, what you load in the browser)
+//   node init.mjs --in-place  -> write extension/config.js next to the sources (for development)
 import path from "node:path";
-import crypto from "node:crypto";
-import { fileURLToPath } from "node:url";
-
-const dir = path.join(os.homedir(), ".config", "browser-mcp");
-const file = path.join(dir, "token");
-fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-if (!fs.existsSync(file)) fs.writeFileSync(file, crypto.randomBytes(32).toString("hex"), { mode: 0o600 });
-const token = fs.readFileSync(file, "utf8").trim();
+import { ensureToken, installExtension, defaultExtensionDir, extensionSource } from "./provision.mjs";
 
 const port = Number(process.env.BROWSER_MCP_PORT) || 8787;
-const out = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "extension", "config.js");
-fs.writeFileSync(out, `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token })};\n`, { mode: 0o600 });
-console.log("token file:", file, "\nextension config:", out, "(token value not printed)");
+const { token, file } = ensureToken();
+const dest = process.argv.includes("--in-place") ? extensionSource : defaultExtensionDir();
+if (dest === extensionSource) {
+  const fs = await import("node:fs");
+  fs.writeFileSync(path.join(dest, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token })};\n`, { mode: 0o600 });
+} else installExtension({ dest, port, token });
+console.log(`token file: ${file} (value not printed)\nextension ready: ${path.join(dest, "manifest.json")}\nLoad that file in about:debugging#/runtime/this-firefox -> Load Temporary Add-on.`);

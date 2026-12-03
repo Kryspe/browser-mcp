@@ -4,9 +4,9 @@
 |---|---|
 | `no browser connected: open Firefox/LibreWolf with the browser-mcp extension loaded` | The extension is not loaded (temporary add-ons vanish on restart), or the server just started (wait up to 10 s). Check `about:debugging#/runtime/this-firefox` and reload the extension. |
 | `port 8787 is taken, probably by another ...` | Another MCP client session already runs the server. Close it, or use a different `BROWSER_MCP_PORT` (see [SETUP](SETUP.md#changing-the-port)). |
-| `token missing: run node server/init.mjs first` | Run `node server/init.mjs`, then reload the extension. |
-| Extension loaded but never connects | `extension/config.js` is missing or has a different token/port than the server: re-run `init.mjs` and **reload** the extension. Also check the extension's console (`about:debugging`, Inspect) for WebSocket errors. |
+| Extension loaded but never connects | The extension copy has a different token or port than the server (for example you loaded an old folder, or deleted the token file): load `~/.local/share/browser-mcp/extension/manifest.json` again, and **reload** the extension after every server update. Also check the extension's console (`about:debugging`, Inspect) for WebSocket errors. |
 | `several browsers connected (Firefox, LibreWolf): pass "browser"` | Add `browser: "firefox"` (or `"librewolf"`, or an id prefix from `browsers`). |
+| Plugin: the first start is slow or fails | The server runs `npm install` on first start (needs Node.js and npm, a few seconds). If it failed, run `npm install` once in the plugin folder (`~/.claude/plugins/cache/...`/server) and restart Claude Code. |
 | Both browsers show as "Firefox" | The process lookup needs Linux `ss`. Elsewhere use the `id`. |
 | `cannot run on this page (about:, addons site, view-source: and PDF viewer are blocked ...)` | The browser forbids extensions there. Navigate to a normal page. |
 | `stale or unknown ref eN: take a new snapshot` | The page changed or navigated. Call `snapshot` again. |

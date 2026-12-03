@@ -27,19 +27,32 @@ MCP client --stdio-- server/index.mjs --ws://127.0.0.1:8787-- extension (in your
 
 ## Quick start
 
+### Claude Code plugin (recommended)
+
+```
+/plugin marketplace add Kryspe/browser-mcp
+/plugin install browser-mcp@browser-mcp
+```
+
+(On Claude Code 2.1.275 or newer, `/plugin install browser-mcp --marketplace Kryspe/browser-mcp` does both in one step.) Restart Claude Code. The first start installs the server's dependencies (a few seconds, needs Node.js with npm) and creates everything else by itself. The plugin also adds two skills: `browser-mcp` (how and when to use the tools, safety rules) and `browser-setup` (connecting and repairing).
+
+Then load the extension in each browser you want to control:
+
+1. Open `about:debugging#/runtime/this-firefox` and click **Load Temporary Add-on...**
+2. Choose `~/.local/share/browser-mcp/extension/manifest.json` (or `$XDG_DATA_HOME/browser-mcp/extension/manifest.json`).
+3. Ask Claude to call `browsers`. Each connected browser should be listed (allow up to 10 seconds).
+
+### Manual install (any MCP client)
+
 ```sh
 git clone https://github.com/Kryspe/browser-mcp.git
 cd browser-mcp/server
 npm install
-node init.mjs            # creates a secret token and extension/config.js
+node init.mjs            # prints the extension path to load
+claude mcp add --scope user browser -- node "$PWD/index.mjs"    # or the equivalent for your MCP client
 ```
 
-1. In Firefox or LibreWolf open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and pick `extension/manifest.json`. Repeat in each browser you want to control.
-2. Register the server with your MCP client. For Claude Code:
-   ```sh
-   claude mcp add --scope user browser -- node /absolute/path/to/browser-mcp/server/index.mjs
-   ```
-3. Restart the client and ask it to call `browsers`. You should see your browser listed.
+Load the extension as above, restart the client, call `browsers`. Do not use the plugin and a manual registration at the same time: both would fight for the same port.
 
 Full instructions, other MCP clients, permanent installation and troubleshooting: [docs/SETUP.md](docs/SETUP.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
