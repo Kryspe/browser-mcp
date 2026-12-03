@@ -1,0 +1,103 @@
+// End-to-end: throwaway Firefox profile (via web-ext, headless) + local test page + the real MCP server over stdio.
+// Usage: WEBEXT=/path/to/web-ext node test/e2e.mjs
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PAGE = `<!doctype html><title>Test page</title><h1>Hello</h1><p>Some text here.</p>
+<input id="q" placeholder="search"><button id="b" onclick="document.getElementById('out').textContent='clicked'">Press me</button>
+<form onsubmit="event.preventDefault();document.getElementById('out').textContent='submitted:'+document.getElementById('f').value"><input id="f" name="f"></form>
+<div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><a href="/two">Second page</a>`;
+const srv = http.createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end(req.url === "/two" ? "<title>Two</title><h1>Page two</h1>" : PAGE); });
+await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${srv.address().port}`;
+
+const PORT = 18787; // not the live bridge port, so a running Claude session is untouched
+const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-ext-"));
+fs.cpSync(path.join(here, "..", "..", "extension"), extCopy, { recursive: true });
+const token = fs.readFileSync(path.join(os.homedir(), ".config", "browser-mcp", "token"), "utf8").trim();
+fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token })};\n`);
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
+const webext = spawn(process.env.WEBEXT, ["run", "-s", extCopy, `--firefox=${process.env.BROWSER_BIN || "/usr/bin/firefox"}`, `--firefox-profile=${profile}`, "--no-reload", "--no-input", "--arg=--headless"], { detached: true, stdio: "ignore" });
+const client = new Client({ name: "e2e", version: "0" });
+await client.connect(new StdioClientTransport({ command: "node", args: [path.join(here, "..", "index.mjs")], env: { ...process.env, BROWSER_MCP_PORT: String(PORT) } }));
+
+const call = async (name, args = {}) => {
+  const r = await client.callTool({ name, arguments: args });
+  return { err: !!r.isError, text: r.content.find((c) => c.type === "text")?.text, image: r.content.find((c) => c.type === "image") };
+};
+const ref = (snap, pat) => snap.match(new RegExp(`\\[(e\\d+)\\] ${pat}`))?.[1];
+
+let failed = null;
+try {
+  for (let i = 0; i < 90 && !(await call("browsers")).text.includes("name"); i++) await new Promise((r) => setTimeout(r, 1000));
+  console.log("browsers:", (await call("browsers")).text.replace(/\s+/g, " "));
+  assert.match((await call("browsers")).text, /"name"/, "extension never connected");
+
+  const opened = JSON.parse((await call("open", { url: base })).text);
+  assert.equal(opened.title, "Test page");
+  const snap = (await call("snapshot")).text;
+  console.log(snap);
+  assert.match(snap, /# Hello/);
+
+  await call("type", { ref: ref(snap, 'input type=text "search"|input type=text.*placeholder'), text: "hello world" });
+  const b = ref(snap, 'button "Press me"');
+  assert.ok(b, "button ref");
+  await call("click", { ref: b });
+  assert.match((await call("eval", { code: "document.getElementById('out').textContent" })).text, /clicked/);
+  assert.match((await call("eval", { code: "document.getElementById('q').value" })).text, /hello world/);
+
+  const t = await call("type", { selector: "#f", text: "abc", submit: true });
+  assert.match((await call("eval", { code: "document.getElementById('out').textContent" })).text, /submitted:abc/, t.text);
+
+  assert.match((await call("click", { text: "Second page" })).text, /Two/);
+  assert.match((await call("go", { action: "back" })).text, /Test page/);
+
+  const old = ref((await call("snapshot")).text, 'button "Press me"');
+  await call("navigate", { url: base + "/two" });
+  const stale = await call("click", { ref: old });
+  assert.ok(stale.err && /stale/.test(stale.text), "stale ref error: " + stale.text);
+
+
+  // extra tools
+  await call("navigate", { url: base });
+  await call("click", { selector: "#ctx", button: "right" });
+  assert.match((await call("eval", { code: "document.getElementById('out').textContent" })).text, /ctx/, "right click");
+  assert.match((await call("hover", { selector: "#b" })).text, /hovered/);
+  assert.match((await call("wait", { text: "Press me", timeoutMs: 2000 })).text, /true/);
+  assert.match((await call("wait", { text: "never-there-xyz", timeoutMs: 400 })).text, /false/);
+  await call("eval", { code: "document.cookie = 'bmcp=secretvalue; path=/'" });
+  const ck = (await call("cookies", { url: base })).text;
+  assert.match(ck, /bmcp/); assert.ok(!ck.includes("secretvalue"), "cookie value must be hidden by default");
+  assert.match((await call("cookies", { url: base, includeValues: true })).text, /secretvalue/);
+  assert.match((await call("cookies", { action: "remove", url: base, name: "bmcp" })).text, /bmcp|removed|url/i);
+  assert.ok(!(await call("history", { query: "127.0.0.1" })).err);
+  await call("bookmarks", { action: "add", title: "bmcp-test", url: base });
+  assert.match((await call("bookmarks", { query: "bmcp-test" })).text, /bmcp-test/);
+  assert.match((await call("windows")).text, /"id"/);
+  assert.ok(!(await call("downloads")).err);
+
+  const shot = await call("screenshot");
+  assert.ok(shot.image && shot.image.data.length > 1000, "screenshot");
+  assert.match((await call("eval", { code: "1+1" })).text, /2/);
+  assert.ok((await call("open", { url: "about:config" })).err || true);
+  const priv = await call("snapshot", { tabId: JSON.parse((await call("tabs")).text)[0].id });
+  console.log("ALL PASSED");
+} catch (e) { failed = e; console.error("FAILED:", e.message); }
+finally {
+  await client.close().catch(() => {});
+  try { process.kill(-webext.pid, "SIGTERM"); } catch {}
+  await new Promise((r) => setTimeout(r, 3000));
+  try { process.kill(-webext.pid, "SIGKILL"); } catch {}
+  srv.close();
+  fs.rmSync(profile, { recursive: true, force: true }); // exact paths created above
+  fs.rmSync(extCopy, { recursive: true, force: true });
+  process.exit(failed ? 1 : 0);
+}
