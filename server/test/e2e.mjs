@@ -27,7 +27,7 @@ fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringi
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
 const webext = spawn(process.env.WEBEXT, ["run", "-s", extCopy, `--firefox=${process.env.BROWSER_BIN || "/usr/bin/firefox"}`, `--firefox-profile=${profile}`, "--no-reload", "--no-input", "--arg=--headless"], { detached: true, stdio: "ignore" });
 const client = new Client({ name: "e2e", version: "0" });
-await client.connect(new StdioClientTransport({ command: "node", args: [path.join(here, "..", "index.mjs")], env: { ...process.env, BROWSER_MCP_PORT: String(PORT) } }));
+await client.connect(new StdioClientTransport({ command: "node", args: [path.join(here, "..", "index.mjs")], env: { ...process.env, BROWSER_MCP_PORT: String(PORT), BROWSER_MCP_NO_COPY: "1" } }));
 
 const call = async (name, args = {}) => {
   const r = await client.callTool({ name, arguments: args });

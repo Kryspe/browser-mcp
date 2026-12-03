@@ -1,7 +1,6 @@
 // browser-mcp: MCP server (stdio) + WebSocket bridge to the browser extension on 127.0.0.1.
 // Lifetime: started by the MCP client, exits when stdin closes. Nothing stays running.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
@@ -9,16 +8,16 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
+import { ensureToken, installExtension, defaultExtensionDir } from "./provision.mjs";
 
 const PORT = Number(process.env.BROWSER_MCP_PORT) || 8787;
 const log = (...a) => console.error("[browser-mcp]", ...a);
 
-let token;
-try {
-  token = fs.readFileSync(path.join(os.homedir(), ".config", "browser-mcp", "token"), "utf8").trim();
-} catch {
-  log("token missing: run `node server/init.mjs` first");
-  process.exit(1);
+// First run needs no manual step: create the token and put a ready-to-load extension copy in a stable folder.
+const { token } = ensureToken();
+if (!process.env.BROWSER_MCP_NO_COPY) {
+  const dest = installExtension({ dest: defaultExtensionDir(), port: PORT, token });
+  log("extension to load in the browser:", path.join(dest, "manifest.json"));
 }
 const sha = (s) => crypto.createHash("sha256").update(String(s)).digest();
 const tokenOk = (t) => !!t && crypto.timingSafeEqual(sha(t), sha(token));

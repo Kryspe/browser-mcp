@@ -7,7 +7,18 @@
 - An MCP client such as Claude Code.
 - Optional, for the `trusted_*` tools: Linux with Wayland, the [niri](https://github.com/YaLTeR/niri) compositor, and `wtype` (`sudo pacman -S wtype`, or your distribution's package).
 
-## 1. Get the code and create the secret
+## 1. Install the server
+
+### Option A: Claude Code plugin
+
+```
+/plugin marketplace add Kryspe/browser-mcp
+/plugin install browser-mcp@browser-mcp
+```
+
+Restart Claude Code. The plugin registers the MCP server (named `browser`) and two skills. On first start the server installs its npm dependencies, creates the secret token, and writes a ready-to-load extension folder (see step 2). Nothing else to run. If you registered the server manually before, remove that registration first (`claude mcp remove browser`).
+
+### Option B: manual (any MCP client)
 
 ```sh
 git clone https://github.com/Kryspe/browser-mcp.git
@@ -16,38 +27,24 @@ npm install
 node init.mjs
 ```
 
-`init.mjs` does two things and never prints the secret:
+`init.mjs` never prints the secret. It
 
 - creates `~/.config/browser-mcp/token` (random, mode 0600) if it does not exist;
-- writes `extension/config.js` (the endpoint and the same token, mode 0600). This file is in `.gitignore`. Never commit or share it.
+- copies the extension to `~/.local/share/browser-mcp/extension` (or `$XDG_DATA_HOME/browser-mcp/extension`) and writes `config.js` there (endpoint and the same token, mode 0600).
 
-Running it again keeps the existing token.
+Running it again keeps the token. `node init.mjs --in-place` writes `extension/config.js` inside the repository instead (for development; git-ignored). Never commit or share a `config.js`.
 
-## 2. Load the extension
+Register the server with your MCP client:
 
-Do this in every browser you want the agent to control.
-
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on...**
-3. Choose `extension/manifest.json` from this repository.
-
-The extension shows no icon and no window. It connects to the local server whenever one is running. A temporary add-on is removed when the browser closes, so repeat this after each restart, or follow [Permanent install](#permanent-install-signing).
-
-LibreWolf works the same way. Note that the automated test (`web-ext run`) cannot load extensions into LibreWolf because LibreWolf turns off the remote debugging port; the manual method above does not need it.
-
-## 3. Register the server with your MCP client
-
-### Claude Code
+**Claude Code**
 
 ```sh
 claude mcp add --scope user browser -- node /absolute/path/to/browser-mcp/server/index.mjs
 ```
 
-`--scope user` makes it available in every project; omit it to limit it to the current project. Registering edits `~/.claude.json`, so make a backup first if you care about that file. Restart Claude Code afterwards: MCP tools are loaded at session start.
+`--scope user` makes it available in every project; omit it to limit it to the current project. Registering edits `~/.claude.json`, so back it up first if you care about that file. Restart Claude Code afterwards: MCP tools are loaded at session start.
 
-### Other MCP clients
-
-Add a stdio server entry, for example:
+**Other MCP clients** (untested): add a stdio server entry, for example
 
 ```json
 {
@@ -60,7 +57,21 @@ Add a stdio server entry, for example:
 }
 ```
 
-Other clients are untested.
+## 2. Load the extension
+
+The server keeps a ready-to-load copy at **`~/.local/share/browser-mcp/extension`** (it is refreshed every time the server starts, so the path stays the same across plugin updates). Do this in every browser you want the agent to control:
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on...**
+3. Choose `manifest.json` in that folder.
+
+The extension shows no icon and no window. It connects to the local server whenever one is running. A temporary add-on is removed when the browser closes, so repeat this after each restart, or follow [Permanent install](#permanent-install-signing).
+
+LibreWolf works the same way. Note that the automated test (`web-ext run`) cannot load extensions into LibreWolf because LibreWolf turns off the remote debugging port; the manual method above does not need it.
+
+## 3. Restart your MCP client
+
+If you have not already. The server only starts with the client.
 
 ## 4. Check it works
 
@@ -83,26 +94,22 @@ The extension cannot tell Firefox from LibreWolf (both report "Firefox"). On Lin
 
 ## Changing the port
 
-Default is 8787. To change it, set `BROWSER_MCP_PORT` for the server **and** re-run `BROWSER_MCP_PORT=9000 node init.mjs` so `extension/config.js` points at the same port, then reload the extension. For Claude Code pass it with `-e BROWSER_MCP_PORT=9000` on `claude mcp add` (see `claude mcp add --help`; not tested).
+Default is 8787. To change it, set `BROWSER_MCP_PORT` for the server **and** re-run `BROWSER_MCP_PORT=9000 node init.mjs` (the server also rewrites the extension folder with that port at every start), then reload the extension in the browser. For Claude Code pass it with `-e BROWSER_MCP_PORT=9000` on `claude mcp add` (see `claude mcp add --help`; not tested).
 
 ## Updating
 
-```sh
-git pull
-cd server && npm install
-```
+Plugin: update it from `/plugin`, then restart Claude Code. Manual install: `git pull` and `cd server && npm install`.
 
-Then reload the extension in each browser (**Reload** next to it in `about:debugging`) and reconnect or restart your MCP client. Server and extension changes are only picked up after those steps. Re-running `init.mjs` is safe.
+In both cases the extension copy in `~/.local/share/browser-mcp/extension` is refreshed when the server next starts, but each browser keeps running the old code until you click **Reload** next to the extension in `about:debugging`. Server and extension changes are only picked up after a restart of the client **and** a reload of the extension.
 
 ## Permanent install (signing)
 
 Release Firefox and LibreWolf only keep signed extensions across restarts. Mozilla signs self-distributed ("unlisted") extensions for free:
 
 1. Create an account and API credentials at <https://addons.mozilla.org/developers/addon/api/key/>.
-2. In `extension/manifest.json` change `browser_specific_settings.gecko.id` to something unique to you, for example `browser-mcp@yourname`.
-3. Sign (credentials via environment variables, never in a file in the repository):
+2. Work in the ready-to-load folder (it contains your `config.js`): `cd ~/.local/share/browser-mcp/extension`. Change `browser_specific_settings.gecko.id` in its `manifest.json` to something unique to you, for example `browser-mcp@yourname`. The server overwrites `manifest.json` at its next start, so sign a separate copy: `cp -r ~/.local/share/browser-mcp/extension ~/browser-mcp-signing && cd ~/browser-mcp-signing` and edit the id there.
+3. Sign (credentials via environment variables, never in a file in a repository):
    ```sh
-   cd extension
    WEB_EXT_API_KEY=... WEB_EXT_API_SECRET=... npx web-ext sign --channel=unlisted
    ```
 4. In the browser open `about:addons`, use the gear menu, **Install Add-on From File...**, and pick the `.xpi` from `web-ext-artifacts/`.
