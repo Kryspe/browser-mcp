@@ -1,7 +1,7 @@
 {
   "name": "browser-mcp",
-  "version": "0.5.0",
-  "description": "Let Claude use your real, logged-in Firefox or LibreWolf: read pages, click, type, screenshots, tabs, cookies and more, through a local MCP server and a browser extension.",
+  "version": "0.5.1",
+  "description": "Let Claude use your real, logged-in browser (Firefox, LibreWolf, Chrome, Edge, Brave): read pages, click, type, screenshots, tabs, cookies and more, through a local MCP server and a browser extension.",
   "author": {
     "name": "Kryspe"
   },

@@ -67,3 +67,7 @@ Not covered: mouse movement or clicks at screen coordinates, so canvas widgets, 
 - `screenshot` `scale` is honoured on Firefox only.
 - `back`/`forward` work on pages you reached by clicking, even though Chromium's own back button skips entries without a user gesture.
 - There is deliberately no file-upload tool.
+
+## Show mode and quiet mode
+
+`click`, `type`, `hover` and `drag` show a cursor, ring and label and scroll to the target, unless the user ticked **Quiet mode** on the settings page: then nothing visible happens and `scroll` jumps back after 0.3 s. The agent cannot change the mode. `trusted_*` always scroll the target into view.

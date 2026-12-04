@@ -24,3 +24,7 @@
 | Focus ends on a different window after an action | niri `focus-follows-mouse` with the pointer over another window. Keep the pointer still, or turn the option off. |
 
 Server logs go to stderr (your MCP client usually shows them in its MCP log). They contain no secrets.
+
+## I do not see the agent's cursor
+
+Quiet mode may be on (settings page), the action may be in a background tab or an iframe (only the top frame of the visible tab shows it), or the page is one the browser blocks content scripts on. Reload the extension after updating.

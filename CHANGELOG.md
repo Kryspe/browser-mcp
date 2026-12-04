@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- Docs and package descriptions now cover all supported browsers; quiet mode documented in tools, troubleshooting and the skill.
+
 ## 0.5.0
 
 - Show mode (default): visible agent cursor, target ring and label. Quiet mode (settings page): no overlay, no scrolling, only results. Only the user can switch it.
