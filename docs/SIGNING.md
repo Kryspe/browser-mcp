@@ -21,6 +21,6 @@ Every release needs a new version number (Mozilla refuses a version it has signe
 
 ## What is not verified yet
 
-- Whether Mozilla's server accepts `update_url` in an unlisted upload. The local linter accepts it with `--self-hosted` and rejects it without. If signing fails for this reason, remove `update_url` from `extension/manifest.json`, sign again, and install each new `.xpi` by hand (steps 4 and 5).
+- (Settled) Mozilla accepts `update_url` in an unlisted upload. The first attempt with the ID `browser-mcp@local` was refused with 403 because that ID belongs to someone else: the ID is now `browser-mcp-bridge@kryspe.github.io`.
 - Whether LibreWolf checks for add-on updates (it may disable some update behaviour). Test with `extensions.update.interval` set to 120.
 - Whether GitHub serves release files with a content type Firefox installs directly. Installing from file (step 5) does not depend on it.

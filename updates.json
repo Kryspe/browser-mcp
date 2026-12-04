@@ -1,7 +1,13 @@
 {
   "addons": {
-    "browser-mcp@local": {
-      "updates": []
+    "browser-mcp-bridge@kryspe.github.io": {
+      "updates": [
+        {
+          "version": "0.7.0",
+          "update_link": "https://github.com/Kryspe/browser-mcp/releases/download/v0.7.0/browser-mcp-bridge-0.7.0.xpi",
+          "update_hash": "sha256:22fb5603cc6caf9b7988eb6e5d9428ff0952c84f047796b479dff41995c544d9"
+        }
+      ]
     }
   }
 }
