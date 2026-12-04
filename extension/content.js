@@ -126,7 +126,7 @@
     Object.assign(o.ring.style, { left: r.left - 3 + "px", top: r.top - 3 + "px", width: r.width + 6 + "px", height: r.height + 6 + "px", opacity: 1 });
     o.cur.style.transform = `translate(${x - 3}px,${y - 2}px)`;
     o.tag.style.transform = `translate(${x + 16}px,${y + 14}px)`;
-    o.tag.textContent = text;
+    o.tag.textContent = "Claudie: " + text;
     clearTimeout(fade);
     fade = setTimeout(() => { ui && ui.host.remove(); ui = null; }, 2500);
     await sleep(480);
