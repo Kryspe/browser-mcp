@@ -49,6 +49,6 @@ export function installExtension({ dest, port, token, family = "firefox" }) {
   } else {
     ["manifest.chromium.json", "service-worker.js", "cdp.js"].forEach(rm);
   }
-  fs.writeFileSync(path.join(dest, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token, blocked: readBlocked() })};\n`, { mode: 0o600 });
+  fs.writeFileSync(path.join(dest, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token, blocked: readBlocked(), allowReload: fs.existsSync(path.join(configDir(), "allow-reload")) })};\n`, { mode: 0o600 });
   return dest;
 }

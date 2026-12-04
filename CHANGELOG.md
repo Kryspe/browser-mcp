@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- `reload_extension` can also be enabled with an empty file `~/.config/browser-mcp/allow-reload` (no settings page needed).
+
 ## 0.6.0
 
 - New tool `reload_extension` (Firefox family): the agent can restart the extension after an update. Off unless the user enables it on the settings page. Refused on Chromium (the service worker did not restart reliably in testing).
