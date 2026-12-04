@@ -41,4 +41,4 @@ Please use GitHub's private vulnerability reporting on this repository (Security
 
 ## Agent-triggered reload
 
-`reload_extension` is refused unless the user ticked the option on the settings page. With it enabled, an agent that can also write to the extension folder could change the extension's code and reload it, removing the blocked-sites and pause protections. The default is off for that reason.
+`reload_extension` is refused unless the user ticked the option on the settings page. With it enabled, an agent that can also write to the extension folder could change the extension's code and reload it, removing the blocked-sites and pause protections. The default is off for that reason. The alternative switch, an empty file `allow-reload` in the config folder, is writable by anything running as you, including the agent: use it only if you accept that.
