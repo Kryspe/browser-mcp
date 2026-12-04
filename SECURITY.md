@@ -38,3 +38,7 @@ Please use GitHub's private vulnerability reporting on this repository (Security
 - The Chromium extension requests the `debugger` permission. It is used only by the `trusted_*` tools (and the `eval` fallback for pages with a strict content security policy), attaches per action, detaches after 4 seconds idle, and Chromium itself shows a visible bar while attached. Without that permission real mouse and key events would not be possible.
 - The extension's token and settings live in `chrome.storage.local` restricted to extension pages (`TRUSTED_CONTEXTS`); content scripts cannot read them.
 - Unpacked extensions are not reviewed by any store. Load only the folder the server prepared for you.
+
+## Agent-triggered reload
+
+`reload_extension` is refused unless the user ticked the option on the settings page. With it enabled, an agent that can also write to the extension folder could change the extension's code and reload it, removing the blocked-sites and pause protections. The default is off for that reason.
