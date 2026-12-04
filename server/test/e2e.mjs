@@ -28,7 +28,7 @@ const LOG = path.join(os.tmpdir(), `bmcp-log-${process.pid}.log`);
 const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-ext-"));
 const { token } = ensureToken();
 installExtension({ dest: extCopy, port: PORT, token, family: KIND });
-fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"], mode: MODE, allowReload: !!process.env.BMCP_RELOAD })};\n`);
+fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"], mode: MODE, allowReload: !!process.env.BMCP_RELOAD, cookieValues: true })};\n`);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
 let webext = null, pwContext = null;
 if (KIND === "chromium") {
@@ -41,7 +41,8 @@ const client = new Client({ name: "e2e", version: "0" });
 await client.connect(new StdioClientTransport({ command: "node", args: [path.join(here, "..", "index.mjs")], env: { ...process.env, BROWSER_MCP_PORT: String(PORT), BROWSER_MCP_NO_COPY: "1", BROWSER_MCP_LOG: LOG } }));
 
 const call = async (name, args = {}) => {
-  const r = await client.callTool({ name, arguments: args });
+  let r;
+  try { r = await client.callTool({ name, arguments: args }); } catch (e) { return { err: true, text: e.message }; } // schema errors may arrive as exceptions
   return { err: !!r.isError, text: r.content.find((c) => c.type === "text")?.text, image: r.content.find((c) => c.type === "image") };
 };
 const ref = (snap, pat) => snap.match(new RegExp(`\\[(e\\d+)\\] ${pat}`))?.[1];
@@ -88,7 +89,7 @@ try {
   const ck = (await call("cookies", { url: base })).text;
   assert.match(ck, /bmcp/); assert.ok(!ck.includes("secretvalue"), "cookie value must be hidden by default");
   assert.match((await call("cookies", { url: base, includeValues: true })).text, /secretvalue/);
-  assert.match((await call("cookies", { action: "remove", url: base, name: "bmcp" })).text, /bmcp|removed|url/i);
+  assert.match((await call("cookies", { action: "remove", url: base, name: "bmcp" })).text, /bmcp/);
   assert.ok(!(await call("history", { query: "127.0.0.1" })).err);
   await call("bookmarks", { action: "add", title: "bmcp-test", url: base });
   assert.match((await call("bookmarks", { query: "bmcp-test" })).text, /bmcp-test/);
@@ -96,7 +97,7 @@ try {
   assert.ok(!(await call("downloads")).err);
 
   // blocked sites (localhost is blocked through config.js of the test copy)
-  assert.match((await call("browsers")).text, /"extension": "0\.6\.1"/, "extension version reported");
+  assert.match((await call("browsers")).text, /"extension": "0\.7\.0"/, "extension version reported");
   await call("navigate", { url: base });
   const blk = await call("navigate", { url: base.replace("127.0.0.1", "localhost") });
   assert.ok(blk.err && /blocked/.test(blk.text), "navigate to blocked host must fail: " + blk.text);
@@ -134,8 +135,25 @@ try {
   const shot = await call("screenshot");
   assert.ok(shot.image && shot.image.data.length > 1000, "screenshot");
   assert.match((await call("eval", { code: "1+1" })).text, /2/);
-  assert.ok((await call("open", { url: "about:config" })).err || true);
-  const priv = await call("snapshot", { tabId: JSON.parse((await call("tabs")).text)[0].id });
+
+  // hardening: only http(s) URLs load, every spelling of a blocked host is blocked, no download-and-open
+  for (const u of ["file:///etc/hostname", "javascript:alert(1)", "data:text/html,hi", "about:config", "example.com"]) {
+    const r = await call("open", { url: u });
+    assert.ok(r.err && /http\(s\)/.test(r.text), `open ${u} must be refused: ${r.text}`);
+  }
+  const lp = new URL(base).port;
+  for (const u of [`http://localhost.:${lp}/`, `http://LOCALHOST:${lp}/`, `http://sub.localhost:${lp}/`]) {
+    const r = await call("navigate", { url: u });
+    assert.ok(r.err && /blocked/.test(r.text), `navigate ${u} must be blocked: ${r.text}`);
+  }
+  for (const [tool, args] of [["downloads", { action: "start", url: "file:///etc/hostname" }], ["bookmarks", { action: "add", title: "x", url: "javascript:alert(1)" }], ["windows", { action: "create", url: "data:text/html,hi" }]]) {
+    const r = await call(tool, args);
+    assert.ok(r.err && /http\(s\)/.test(r.text), `${tool} with a non-web URL must be refused: ${r.text}`);
+  }
+  assert.ok((await call("downloads", { action: "open", id: 1 })).err, "downloads has no open action");
+  const nt = await call("type", { text: "x" });
+  assert.ok(nt.err && /ref, selector/.test(nt.text), "type without a target must not guess an element by its text: " + nt.text);
+  assert.ok((await call("snapshot", { tabId: 0 })).err, "tabId 0 is rejected, not read as the active tab");
   if (KIND === "chromium") { // trusted input goes through the debugger protocol; check the page really sees trusted events
     await call("navigate", { url: base });
     await call("eval", { code: "window.__ev=[];for(const t of ['click','keydown','input'])document.addEventListener(t,e=>window.__ev.push(t+':'+e.isTrusted),true);0" });

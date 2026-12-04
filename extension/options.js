@@ -27,6 +27,8 @@ async function put(k, v) {
   $("paused").checked = !!cur.paused;
   $("quiet").checked = cur.mode === "quiet";
   $("allowReload").checked = !!cur.allowReload;
+  $("cookieValues").checked = !!cur.cookieValues;
+  $("evalEnabled").checked = cur.evalEnabled !== false;
   $("endpoint").value = cur.endpoint || "";
 })();
 
@@ -43,6 +45,8 @@ $("save").addEventListener("click", async () => {
   await put("paused", $("paused").checked);
   await put("mode", $("quiet").checked ? "quiet" : "show");
   await put("allowReload", $("allowReload").checked);
+  await put("cookieValues", $("cookieValues").checked);
+  await put("evalEnabled", $("evalEnabled").checked);
   await put("endpoint", endpoint.replace(/\/$/, ""));
   if ($("token").value.trim()) { await put("token", $("token").value.trim()); $("token").value = ""; }
   status.style.color = "";

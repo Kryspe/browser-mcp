@@ -90,12 +90,12 @@
       if (!el || !el.isConnected) throw new Error(`stale or unknown ref ${p.ref}: take a new snapshot`);
     } else if (p.selector) {
       try { el = document.querySelectorAll(p.selector)[p.index || 0]; } catch { throw new Error("invalid selector: " + p.selector); }
-    } else if (p.text) {
+    } else if (p.text && p.op !== "type") { // for type, text is what to type, not a locator
       el = findByText(p.text, p.index || 0);
     } else if (p.op !== "press" && p.op !== "scroll") {
       throw new Error("give one of ref, selector or text");
     }
-    if (!el && (p.ref || p.selector || p.text)) throw new Error(`target not found (${p.ref ? "ref " + p.ref : p.selector ? "selector " + p.selector : 'text "' + p.text + '"'}): call snapshot to see what is on the page now`);
+    if (!el && (p.ref || p.selector || (p.text && p.op !== "type"))) throw new Error(`target not found (${p.ref ? "ref " + p.ref : p.selector ? "selector " + p.selector : 'text "' + p.text + '"'}): call snapshot to see what is on the page now`);
     return el;
   }
 
@@ -179,7 +179,7 @@
     const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
     if (!isField && !el.isContentEditable) throw new Error("target is not a text field");
     if (!p.append) selectAll(el);
-    else if (isField) el.setSelectionRange(el.value.length, el.value.length);
+    else if (isField) try { el.setSelectionRange(el.value.length, el.value.length); } catch { /* email, number and date inputs have no selection */ }
     // execCommand fires real-looking input events, which frameworks accept more often than a bare value set
     let ok = document.execCommand("insertText", false, p.text);
     if (isField && !el.value.includes(p.text)) ok = false;
@@ -259,7 +259,7 @@
     await pointAt(p, el, "trusted input");
     el.focus();
     if (p.select) selectAll(el);
-    else if (p.end && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) el.setSelectionRange(el.value.length, el.value.length);
+    else if (p.end && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) try { el.setSelectionRange(el.value.length, el.value.length); } catch { /* no selection on this input type */ }
     const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
     const r = el.getBoundingClientRect();
     return {

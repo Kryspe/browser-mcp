@@ -25,7 +25,10 @@ export function ensureToken() {
   const dir = configDir();
   const file = path.join(dir, "token");
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  if (!fs.existsSync(file)) fs.writeFileSync(file, crypto.randomBytes(32).toString("hex"), { mode: 0o600 });
+  // "wx" fails if the file exists, so two sessions starting at once cannot overwrite each other's token
+  try { fs.writeFileSync(file, crypto.randomBytes(32).toString("hex"), { mode: 0o600, flag: "wx" }); } catch (e) { if (e.code !== "EEXIST") throw e; }
+  // modes given at creation do not tighten what already exists (no effect on Windows, where the profile's ACL protects the folder)
+  try { fs.chmodSync(dir, 0o700); fs.chmodSync(file, 0o600); } catch { /* not supported here */ }
   return { token: fs.readFileSync(file, "utf8").trim(), file };
 }
 
@@ -49,6 +52,9 @@ export function installExtension({ dest, port, token, family = "firefox" }) {
   } else {
     ["manifest.chromium.json", "service-worker.js", "cdp.js"].forEach(rm);
   }
-  fs.writeFileSync(path.join(dest, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token, blocked: readBlocked(), allowReload: fs.existsSync(path.join(configDir(), "allow-reload")) })};\n`, { mode: 0o600 });
+  // allowReload, cookie values and eval are the user's switches on the options page; nothing here turns them on.
+  const cfg = path.join(dest, "config.js");
+  fs.writeFileSync(cfg, `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token, blocked: readBlocked() })};\n`, { mode: 0o600 });
+  try { fs.chmodSync(cfg, 0o600); fs.chmodSync(dest, 0o700); } catch { /* not supported here */ }
   return dest;
 }

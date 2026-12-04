@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.7.0
+
+Security release after an internal multi-agent review (threat model, protocol, OS boundary, privacy and supply chain, robustness). **Protocol change: reload the extension in every browser after updating** (an old extension cannot talk to this server).
+
+Security
+- The token is no longer sent over the socket. Mutual HMAC challenge-response; the extension ignores requests until the server proved it knows the token; unauthenticated sockets close after 5 s; only the browser that received a request can answer it; a malformed frame (`null`) no longer crashes the server.
+- Only absolute `http(s)` URLs for `open`, `navigate`, `windows create`, `downloads start`, `bookmarks add` and cookie writes (no `file:`, `javascript:`, `data:`, `about:`, scheme-less text).
+- Removed the `downloads open` action and the `downloads.open` permission (download-and-run).
+- Blocked sites now match upper case, trailing dot, internationalised names, `host:port`, `[::1]`, `blob:` and `view-source:`; tab actions run on the tab that was checked; read results are discarded if the tab moved to a blocked site meanwhile.
+- Cookie values need the user's consent on the settings page (HttpOnly cookies included); `eval` can be turned off there.
+- `trusted_*` (Firefox): no Super/Meta, developer-tools shortcuts, Ctrl+U and Alt+F4 refused; text typed in 24-character pieces with a focus check before each; newlines refused.
+- The `allow-reload` file switch is gone (an agent could create it); the settings page checkbox is the only switch. The prepared `config.js` no longer enables anything by itself.
+- Plugin first start uses `npm ci --ignore-scripts`; token file created without a race; modes tightened on existing files; log deleted after 30 days, records the action and whether cookie values were requested, host name only; explicit content security policy in both manifests; CI actions pinned to commit SHAs, read-only token, test tools pinned, timeouts.
+
+Fixes
+- A call fails at once when the browser disconnects instead of waiting 45 s; timeout text says the action may have happened.
+- Extension: an old socket closing no longer drops a newer one (reconnect loop), no more false reconnect on first run, `tabId` 0 is rejected, `type` no longer picks an element by the text it is about to type, `append` works on email and number inputs, clearer errors for `windows` and `downloads` without an id.
+- Only the screenshot tool can return an image (eval output containing `dataUrl` is plain text).
+
+Tests
+- New `npm test`: URL guard unit tests and protocol tests (handshake, forged answers, disconnects, bad frames) against a throwaway home directory. New e2e checks for URL schemes, blocked-host spellings and removed actions.
+- Node 20 or newer required.
+
 ## 0.6.1
 
 - `reload_extension` can also be enabled with an empty file `~/.config/browser-mcp/allow-reload` (no settings page needed).

@@ -20,7 +20,7 @@ These tools act on the user's actual browser with their logged-in sessions. Be c
 - `click` / `type` / `press` send synthetic events. If a site ignores them (anti-bot pages, some login forms), use `trusted_click` / `trusted_type` / `trusted_key`: real OS key events (Linux + niri + wtype only). Tell the user to keep the keyboard and pointer still while these run, because they briefly take window focus.
 - `trusted_*` is keyboard only: no screen-coordinate clicking, so canvas widgets and real drag cannot be done.
 - `eval` runs JavaScript in the page: use it only when `snapshot` and the normal tools cannot do the job.
-- `cookies` hides values by default. Request `includeValues` only when truly needed and never print values back to the user.
+- `cookies` hides values by default. `includeValues` is refused unless the user allowed it on the extension's settings page; ask them to, only when truly needed, and never print values back to the user.
 
 ## Safety rules
 

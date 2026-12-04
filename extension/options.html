@@ -31,6 +31,12 @@
   <label><input type="checkbox" id="allowReload"> Allow the agent to reload the extension</label>
   <p class="hint">Off by default. When on, the agent can restart this extension from its folder, so an update takes effect without you clicking Reload. Leave it off if you do not fully trust your AI client: with it on, an agent that can also edit the extension's files could change how the extension behaves, including this page's limits.</p>
 
+  <label><input type="checkbox" id="evalEnabled"> Allow the agent to run JavaScript in pages (eval)</label>
+  <p class="hint">On by default. Turn it off to remove the most powerful tool: eval can read anything in a logged-in page, and it can send requests to other sites with your cookies. The blocked-sites list cannot stop a script on an allowed page from sending requests to a blocked site.</p>
+
+  <label><input type="checkbox" id="cookieValues"> Allow the agent to read cookie values</label>
+  <p class="hint">Off by default: the agent then sees cookie names and domains only. Cookie values include login sessions, including ones that page scripts cannot read (HttpOnly). Turn on only for a task that needs them.</p>
+
   <label for="token">Token (optional)</label>
   <p class="hint">Only needed if the extension was not installed with a built-in token (for example from addons.mozilla.org). Paste the contents of <code>~/.config/browser-mcp/token</code>. Stored only in this extension. Leave empty to keep the current one.</p>
   <input type="password" id="token" autocomplete="off" placeholder="unchanged">

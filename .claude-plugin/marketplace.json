@@ -9,7 +9,7 @@
       "name": "browser-mcp",
       "source": "./",
       "description": "Let Claude use your real, logged-in browser (Firefox, LibreWolf, Chrome, Edge, Brave): read pages, click, type, screenshots, tabs, cookies and more.",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "category": "browser-automation"
     }
   ]

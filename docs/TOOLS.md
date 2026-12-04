@@ -38,10 +38,10 @@ All synthetic events have `isTrusted=false`.
 
 | Tool | Parameters | Notes |
 |---|---|---|
-| `cookies` | `action` (list, set, remove), `url`, `domain`, `name`, `value`, `path`, `secure`, `httpOnly`, `sameSite`, `expires` (unix seconds), `includeValues?`, `limit?` | Values are **hidden unless `includeValues`**: they are login secrets |
+| `cookies` | `action` (list, set, remove), `url`, `domain`, `name`, `value`, `path`, `secure`, `httpOnly`, `sameSite`, `expires` (unix seconds), `includeValues?`, `limit?` | Values are **hidden unless `includeValues`**, and `includeValues` is refused unless the user ticked "Allow cookie values" on the settings page: they are login secrets |
 | `history` | `action` (search, delete), `query`, `maxResults`, `startTime` (ISO), `url` | `delete` removes one exact URL |
 | `bookmarks` | `action` (search, tree, add, remove), `query`, `title`, `url`, `id`, `parentId` | |
-| `downloads` | `action` (list, start, cancel, open), `url`, `filename`, `id`, `limit` | |
+| `downloads` | `action` (list, start, cancel), `url`, `filename`, `id`, `limit` | `start` takes an `http(s)` URL only. Opening a downloaded file is not offered |
 | `windows` | `action` (list, create, close, focus, state), `windowId`, `url`, `state` | `state`: normal, minimized, maximized, fullscreen |
 
 ## Trusted input (isTrusted=true)
@@ -74,4 +74,4 @@ Not covered: mouse movement or clicks at screen coordinates, so canvas widgets, 
 
 ## reload_extension
 
-Restarts the browser extension from its folder so an update takes effect. **Off by default**: the user must tick "Allow the agent to reload the extension" on the extension's settings page (the agent cannot reach that page). Firefox family only; on Chromium browsers it is refused and the reload icon on `chrome://extensions` has to be used. The browser reconnects within a few seconds. Security note: an agent that can both edit the extension's files and reload it could change the extension's own limits (blocked sites, pause), so enable it only for an AI client you trust.
+Restarts the browser extension from its folder so an update takes effect. **Off by default and only the user can turn it on**: they must tick "Allow the agent to reload the extension" on the extension's settings page (the agent cannot reach that page). Firefox family only; on Chromium browsers it is refused and the reload icon on `chrome://extensions` has to be used. The browser reconnects within a few seconds. Security note: an agent that can both edit the extension's files and reload it could change the extension's own limits (blocked sites, pause), so enable it only for an AI client you trust.

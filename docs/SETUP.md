@@ -115,7 +115,7 @@ Open the extension's settings page: `about:addons` -> browser-mcp bridge -> Pref
 - **Pause:** click the toolbar button (badge `||`) or tick "Pause the agent" in the settings. While paused, every request is refused.
 - **Working badge:** a red `AI` on the toolbar button while a request runs, so you can see that the agent is acting.
 - **Token and address:** only needed for builds without a baked-in token (for example a listing on addons.mozilla.org). Paste the contents of `~/.config/browser-mcp/token`. The address must be this machine.
-- **Action log:** `~/.config/browser-mcp/actions.log` (mode 0600, rotated at 1 MB to `actions.log.1`): one JSON line per tool call with time, browser, tool, site and, for failures, a short error. No page content, typed text, JavaScript or cookie values. Disable with `BROWSER_MCP_NO_LOG=1`, or move it with `BROWSER_MCP_LOG=/path`.
+- **Action log:** `~/.config/browser-mcp/actions.log` (mode 0600, rotated at 1 MB to `actions.log.1`): one JSON line per tool call with time, browser, tool, site and, for failures, a short error. No page content, typed text, JavaScript or cookie values; the site is the host name only, and the file is deleted after 30 days without use. Disable with `BROWSER_MCP_NO_LOG=1`, or move it with `BROWSER_MCP_LOG=/path`.
 
 Limits of the blocklist: it is checked per request against the tab's *current* address, so a page that redirects the agent onto a blocked site is caught on the next call (the result of the navigating call already shows `[blocked]`). It does not cover other programs, other browser profiles without the extension, or content shown inside an allowed page's iframes.
 
