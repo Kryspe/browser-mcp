@@ -32,3 +32,9 @@ browser-mcp gives an AI agent the same reach into your browser as you have: logg
 ## Reporting a vulnerability
 
 Please use GitHub's private vulnerability reporting on this repository (Security tab, "Report a vulnerability") instead of a public issue. If that is unavailable, open an issue asking for a private contact channel without including details.
+
+## Chromium-specific notes
+
+- The Chromium extension requests the `debugger` permission. It is used only by the `trusted_*` tools (and the `eval` fallback for pages with a strict content security policy), attaches per action, detaches after 4 seconds idle, and Chromium itself shows a visible bar while attached. Without that permission real mouse and key events would not be possible.
+- The extension's token and settings live in `chrome.storage.local` restricted to extension pages (`TRUSTED_CONTEXTS`); content scripts cannot read them.
+- Unpacked extensions are not reviewed by any store. Load only the folder the server prepared for you.

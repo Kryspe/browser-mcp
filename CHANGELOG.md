@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.4.0
+
+- Chromium family support (Chrome, Edge, Brave, Opera, Vivaldi): Manifest V3 extension with service worker keepalive, shared `background.js`.
+- `trusted_*` tools on Chromium via the Chrome debugger protocol, on every operating system, including real mouse clicks.
+- Windows and macOS support for the server, per-OS data directories, `npm install` on Windows.
+- Two prepared extension folders (`extension`, `extension-chromium`); `init.mjs` prints both.
+- `go back/forward` also works after clicking through pages on Chromium.
+- End-to-end tests for Firefox and Chromium, GitHub Actions CI on Linux, macOS and Windows.
+- Docs: support matrix, Chromium setup, other MCP clients, contributing.
+
+## 0.3.0
+
+- Settings page, toolbar badge, pause button, blocked sites, action log, redaction of cookies/history/bookmarks.
+- Claude Code plugin, marketplace manifest and skills.
+
+## 0.2.0 and earlier
+
+- Firefox/LibreWolf bridge, page tools, browser data tools, trusted keyboard input on Linux/niri.

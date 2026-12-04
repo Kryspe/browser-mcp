@@ -216,12 +216,16 @@
     const el = resolve(p);
     el.scrollIntoView({ block: "center", inline: "nearest" });
     el.focus();
+    if (p.select) selectAll(el);
+    else if (p.end && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) el.setSelectionRange(el.value.length, el.value.length);
     const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+    const r = el.getBoundingClientRect();
     return {
       tag: el.tagName.toLowerCase(), type: el.type || null, role: el.getAttribute("role"), label: label(el),
       focused: document.activeElement === el,
       docFocus: document.hasFocus(), // true only when the browser window is active and focus is inside the page
       value: field && el.type !== "password" ? el.value : undefined,
+      center: { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }, // viewport CSS px, for real mouse input
     };
   }
 
@@ -237,8 +241,10 @@
     press: (p) => ({ pressed: p.key, defaultPrevented: !sendKey(p.ref || p.selector ? resolve(p) : null, p.key) }),
   };
 
-  browser.runtime.onMessage.addListener((m) => {
-    if (!m || !OPS[m.op]) return undefined;
-    try { return Promise.resolve(OPS[m.op](m)); } catch (e) { return Promise.reject(new Error(e.message)); }
+  // Reply through sendResponse so this works in Firefox and Chromium (Chrome cannot answer with a returned promise).
+  (globalThis.browser || globalThis.chrome).runtime.onMessage.addListener((m, _sender, send) => {
+    if (!m || !OPS[m.op]) return false;
+    Promise.resolve().then(() => OPS[m.op](m)).then((r) => send({ ok: true, result: r }), (e) => send({ ok: false, error: e.message }));
+    return true;
   });
 })();

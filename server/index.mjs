@@ -8,7 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
-import { ensureToken, installExtension, defaultExtensionDir, configDir } from "./provision.mjs";
+import { ensureToken, installExtension, defaultExtensionDir, defaultChromiumDir, configDir } from "./provision.mjs";
 
 const PORT = Number(process.env.BROWSER_MCP_PORT) || 8787;
 const log = (...a) => console.error("[browser-mcp]", ...a);
@@ -16,8 +16,9 @@ const log = (...a) => console.error("[browser-mcp]", ...a);
 // First run needs no manual step: create the token and put a ready-to-load extension copy in a stable folder.
 const { token } = ensureToken();
 if (!process.env.BROWSER_MCP_NO_COPY) {
-  const dest = installExtension({ dest: defaultExtensionDir(), port: PORT, token });
-  log("extension to load in the browser:", path.join(dest, "manifest.json"));
+  const ff = installExtension({ dest: defaultExtensionDir(), port: PORT, token, family: "firefox" });
+  const cr = installExtension({ dest: defaultChromiumDir(), port: PORT, token, family: "chromium" });
+  log("extension folders to load: Firefox/LibreWolf:", ff, "| Chrome/Edge/Brave:", cr);
 }
 const sha = (s) => crypto.createHash("sha256").update(String(s)).digest();
 const tokenOk = (t) => !!t && crypto.timingSafeEqual(sha(t), sha(token));
@@ -26,6 +27,7 @@ const tokenOk = (t) => !!t && crypto.timingSafeEqual(sha(t), sha(token));
 // The extension cannot tell Firefox from LibreWolf, but the OS can: find the process that owns the client socket.
 // That pid is also what niri reports for the browser window, so it maps a connection to its window exactly.
 async function identify(id, port) {
+  if (process.platform !== "linux") return; // needs ss and /proc; elsewhere the extension's own name (or the id) is used
   try {
     const out = await run("ss", ["-tnpH", "state", "established", "(", "sport", "=", ":" + port, ")"]);
     const pid = Number(out.match(/pid=(\d+)/)?.[1]);
@@ -54,9 +56,12 @@ const wss = new WebSocketServer({
   // Any web page can open a socket to localhost: require the extension origin and the token.
   verifyClient: ({ origin, req }) => {
     const t = new URL(req.url, "http://x").searchParams.get("token");
-    return String(origin || "").startsWith("moz-extension://") && tokenOk(t);
+    return /^(moz|chrome)-extension:\/\//.test(String(origin || "")) && tokenOk(t);
   },
 });
+// Chromium stops an idle service worker after 30 s; a message from the server every 20 s keeps it (and the socket) alive.
+setInterval(() => { for (const c of conns.values()) if (c.ws.readyState === 1) c.ws.send('{"t":"ping"}'); }, 20000).unref();
+
 wss.on("error", (e) => {
   bridgeError =
     e.code === "EADDRINUSE"
@@ -72,9 +77,9 @@ wss.on("connection", (ws, req) => {
     if (m.t === "hello") {
       id = String(m.id);
       conns.get(id)?.ws.close(); // same browser reconnecting
-      conns.set(id, { id, ws, name: String(m.name || "unknown"), ua: String(m.ua || ""), version: String(m.version || ""), options: String(m.options || "") });
+      conns.set(id, { id, ws, name: String(m.name || "unknown"), ua: String(m.ua || ""), version: String(m.version || ""), options: String(m.options || ""), family: m.family === "chromium" ? "chromium" : "firefox" });
       log("browser connected:", m.name);
-      identify(id, req.socket.remotePort);
+      if (m.family !== "chromium") identify(id, req.socket.remotePort);
     } else if (m.t === "res") {
       const p = pending.get(m.id);
       if (!p) return;
@@ -170,7 +175,7 @@ const def = (name, description, shape, method, extra = {}) =>
 mcp.registerTool(
   "browsers",
   { description: "List connected browsers." },
-  async () => reply([...conns.values()].map((c) => ({ name: c.name, id: c.id.slice(0, 8), pid: c.pid, extension: c.version, settings: c.options, ua: c.ua })).concat(bridgeError ? [{ error: bridgeError }] : []))
+  async () => reply([...conns.values()].map((c) => ({ name: c.name, id: c.id.slice(0, 8), family: c.family, pid: c.pid, extension: c.version, settings: c.options, ua: c.ua })).concat(bridgeError ? [{ error: bridgeError }] : []))
 );
 def("tabs", "List open tabs (id, title, url, active).", {});
 def("open", "Open a URL in a new tab (or the given tab). Waits for load.", { url: z.string(), tabId: tabId, newTab: z.boolean().optional().describe("default true") });
@@ -284,13 +289,20 @@ const tool = (name, description, shape, fn) =>
     }
   });
 // byText: only trusted_click/trusted_key may locate by visible text; elsewhere `text` is the text to type.
+// Chromium: real input through the debugger protocol inside the extension (any OS, no focus change). Firefox: OS-level keys (Linux + niri + wtype).
+const isChromium = (a) => pick(a.browser).family === "chromium";
+const needNiri = () => {
+  if (process.platform !== "linux") throw new Error("trusted input in Firefox needs Linux with the niri compositor and wtype. A Chromium-based browser (Chrome, Edge, Brave, ...) supports it on every system");
+};
 const settled = (a, info) => call(a.browser, "tabinfo", { tabId: info.tab.id }); // tab state after the action, not before
 const prep = async (a, byText = false) => {
   const info = await call(a.browser, "focus", { tabId: a.tabId, ref: a.ref, selector: a.selector, text: byText ? a.text : undefined, index: a.index });
   return { c: pick(a.browser), info };
 };
 
-tool("trusted_type", "Type with real OS key events (isTrusted=true) into an element (ref/selector) or into whatever already has focus. Replaces existing text unless append. Briefly steals window focus and gives it back.", { tabId, ...target, text: z.string(), append: z.boolean().optional(), submit: z.boolean().optional() }, async (a) => {
+tool("trusted_type", "Type with real input events (isTrusted=true) into an element (ref/selector) or into whatever already has focus. Replaces existing text unless append. Chromium: through the debugger protocol (Chromium shows a debugging bar meanwhile). Firefox: real OS keys (Linux + niri + wtype), briefly takes window focus and gives it back.", { tabId, ...target, text: z.string(), append: z.boolean().optional(), submit: z.boolean().optional() }, async (a) => {
+  if (isChromium(a)) return call(a.browser, "trusted", { kind: "type", tabId: a.tabId, ref: a.ref, selector: a.selector, index: a.index, text: a.text, append: a.append, submit: a.submit });
+  needNiri();
   const { c, info } = await prep(a);
   if ((a.ref || a.selector) && !info.focused) throw new Error(`<${info.tag}> is not a text field and cannot take keyboard focus: pick an input, textarea or editable element`);
   const targeted = !!(a.ref || a.selector);
@@ -308,8 +320,10 @@ tool("trusted_type", "Type with real OS key events (isTrusted=true) into an elem
   return { typed: a.text.length + " chars", tab: await settled(a, info) };
 });
 
-tool("trusted_click", "Click with a real OS key press: focuses the element, then presses Enter (links, buttons) or Space (checkboxes, radios, switches). Real trusted click without needing screen coordinates. Does not work for elements that cannot take keyboard focus.", { tabId, ...target }, async (a) => {
+tool("trusted_click", "Click with real input (isTrusted=true). Chromium: a real mouse click at the element. Firefox: focuses the element and presses Enter (links, buttons) or Space (checkboxes, radios, switches); does not work for elements that cannot take keyboard focus.", { tabId, ...target }, async (a) => {
   if (!(a.ref || a.selector || a.text)) throw new Error("give ref, selector or text");
+  if (isChromium(a)) return call(a.browser, "trusted", { kind: "click", tabId: a.tabId, ref: a.ref, selector: a.selector, locText: a.text, index: a.index });
+  needNiri();
   const { c, info } = await prep(a, true);
   if (!info.focused) throw new Error(`element could not take focus (${info.tag}); use click instead`);
   const space = info.type === "checkbox" || info.type === "radio" || ["checkbox", "switch", "radio", "tab"].includes(info.role);
@@ -319,13 +333,17 @@ tool("trusted_click", "Click with a real OS key press: focuses the element, then
   return { clicked: info.label || info.tag, key: space ? "Space" : "Enter", tab: await settled(a, info) };
 });
 
-tool("trusted_key", "Press a key or combo with real OS key events, e.g. Enter, Escape, Tab, Control+l, Control+Shift+t, Alt+Left. Works on browser UI too (address bar, dialogs such as a file chooser). Optionally focus an element first.", { tabId, ...target, key: z.string() }, async (a) => {
+tool("trusted_key", "Press a key or combo with real input events, e.g. Enter, Escape, Tab, Control+a, Alt+ArrowLeft. Firefox (OS keys): also reaches browser UI such as the address bar (Control+l) and native dialogs. Chromium: page keys only. Optionally focus an element first.", { tabId, ...target, key: z.string() }, async (a) => {
+  if (isChromium(a)) return call(a.browser, "trusted", { kind: "key", tabId: a.tabId, ref: a.ref, selector: a.selector, locText: a.text, index: a.index, key: a.key });
+  needNiri();
   const { c, info } = await prep(a, true);
   await withOsFocus(c, info.tab.title, () => wtypeKey(a.key));
   return { pressed: a.key, tab: await settled(a, info) };
 });
 
-tool("trusted_text", "Type raw text with real OS key events into whatever currently has focus in the browser window, including the address bar or a native dialog. Use after trusted_key Control+l to type a URL.", { tabId, text: z.string() }, async (a) => {
+tool("trusted_text", "Type raw text with real input events into whatever currently has focus. Firefox (OS keys): includes the address bar or a native dialog (use after trusted_key Control+l). Chromium: the focused page element only.", { tabId, text: z.string() }, async (a) => {
+  if (isChromium(a)) return call(a.browser, "trusted", { kind: "text", tabId: a.tabId, text: a.text });
+  needNiri();
   const { c, info } = await prep(a);
   await withOsFocus(c, info.tab.title, () => run("wtype", ["--", a.text]));
   return { typed: a.text.length + " chars", tab: await settled(a, info) };

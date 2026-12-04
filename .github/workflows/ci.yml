@@ -1,0 +1,53 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  chromium:
+    name: Chromium e2e (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server and test dependencies
+        working-directory: server
+        run: |
+          npm install
+          npm install --no-save playwright-core
+          npx playwright-core install --with-deps chromium
+      - name: End-to-end test
+        working-directory: server
+        env:
+          BROWSER_KIND: chromium
+        run: node test/e2e.mjs
+
+  firefox:
+    name: Firefox e2e (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install server and web-ext
+        working-directory: server
+        run: |
+          npm install
+          npm install --no-save web-ext
+      - name: End-to-end test
+        working-directory: server
+        env:
+          BROWSER_KIND: firefox
+          WEBEXT: ${{ github.workspace }}/server/node_modules/.bin/web-ext
+          BROWSER_BIN: /usr/bin/firefox
+        run: |
+          which firefox || sudo snap install firefox
+          xvfb-run -a node test/e2e.mjs || node test/e2e.mjs

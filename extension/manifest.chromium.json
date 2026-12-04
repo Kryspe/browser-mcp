@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "browser-mcp bridge",
+  "version": "0.4.0",
+  "description": "Lets a local MCP server (Claude Code) read and drive this browser over a token-protected localhost WebSocket.",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabs", "storage", "cookies", "history", "bookmarks", "downloads", "downloads.open", "scripting", "alarms", "debugger"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "service-worker.js" },
+  "action": {
+    "default_title": "browser-mcp",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle", "all_frames": false }
+  ]
+}

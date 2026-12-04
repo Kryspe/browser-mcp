@@ -1,5 +1,6 @@
 // End-to-end: throwaway Firefox profile (via web-ext, headless) + local test page + the real MCP server over stdio.
-// Usage: WEBEXT=/path/to/web-ext node test/e2e.mjs
+// Usage: BROWSER_KIND=firefox WEBEXT=/path/to/web-ext node test/e2e.mjs
+//        BROWSER_KIND=chromium PLAYWRIGHT_CORE=/path/to/playwright-core node test/e2e.mjs
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -9,6 +10,8 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { installExtension, ensureToken } from "../provision.mjs";
+const KIND = process.env.BROWSER_KIND || "firefox";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = `<!doctype html><title>Test page</title><h1>Hello</h1><p>Some text here.</p>
@@ -22,11 +25,17 @@ const base = `http://127.0.0.1:${srv.address().port}`;
 const PORT = 18787; // not the live bridge port, so a running Claude session is untouched
 const LOG = path.join(os.tmpdir(), `bmcp-log-${process.pid}.log`);
 const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-ext-"));
-fs.cpSync(path.join(here, "..", "..", "extension"), extCopy, { recursive: true });
-const token = fs.readFileSync(path.join(os.homedir(), ".config", "browser-mcp", "token"), "utf8").trim();
+const { token } = ensureToken();
+installExtension({ dest: extCopy, port: PORT, token, family: KIND });
 fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"] })};\n`);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
-const webext = spawn(process.env.WEBEXT, ["run", "-s", extCopy, `--firefox=${process.env.BROWSER_BIN || "/usr/bin/firefox"}`, `--firefox-profile=${profile}`, "--no-reload", "--no-input", "--arg=--headless"], { detached: true, stdio: "ignore" });
+let webext = null, pwContext = null;
+if (KIND === "chromium") {
+  const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
+  pwContext = await chromium.launchPersistentContext(profile, { headless: false, args: [`--headless=new`, `--disable-extensions-except=${extCopy}`, `--load-extension=${extCopy}`, "--no-sandbox"] });
+} else {
+  webext = spawn(process.env.WEBEXT, ["run", "-s", extCopy, `--firefox=${process.env.BROWSER_BIN || "/usr/bin/firefox"}`, `--firefox-profile=${profile}`, "--no-reload", "--no-input", "--arg=--headless"], { detached: true, stdio: "ignore" });
+}
 const client = new Client({ name: "e2e", version: "0" });
 await client.connect(new StdioClientTransport({ command: "node", args: [path.join(here, "..", "index.mjs")], env: { ...process.env, BROWSER_MCP_PORT: String(PORT), BROWSER_MCP_NO_COPY: "1", BROWSER_MCP_LOG: LOG } }));
 
@@ -86,7 +95,7 @@ try {
   assert.ok(!(await call("downloads")).err);
 
   // blocked sites (localhost is blocked through config.js of the test copy)
-  assert.match((await call("browsers")).text, /"extension": "0\.3\.0"/, "extension version reported");
+  assert.match((await call("browsers")).text, /"extension": "0\.4\.0"/, "extension version reported");
   await call("navigate", { url: base });
   const blk = await call("navigate", { url: base.replace("127.0.0.1", "localhost") });
   assert.ok(blk.err && /blocked/.test(blk.text), "navigate to blocked host must fail: " + blk.text);
@@ -104,7 +113,7 @@ try {
 
   // the extension's own settings page must be untouchable
   const settingsUrl = JSON.parse((await call("browsers")).text)[0].settings;
-  assert.match(settingsUrl, /^moz-extension:\/\/.+\/options\.html$/, "settings url reported");
+  assert.match(settingsUrl, /^(moz|chrome)-extension:\/\/.+\/options\.html$/, "settings url reported");
   const op = await call("open", { url: settingsUrl });
   assert.ok(!op.err, "opening the settings page for the user is allowed: " + op.text);
   const opId = JSON.parse(op.text).id;
@@ -118,20 +127,35 @@ try {
   const log = fs.readFileSync(LOG, "utf8");
   assert.match(log, /"method":"navigate"/); assert.match(log, /"host":"127\.0\.0\.1"/);
   for (const secret of ["hello world", "secretvalue", "abc", "document.cookie"]) assert.ok(!log.includes(secret), "log leaks: " + secret);
-  assert.equal(fs.statSync(LOG).mode & 0o777, 0o600, "log mode");
+  if (process.platform !== "win32") assert.equal(fs.statSync(LOG).mode & 0o777, 0o600, "log mode");
 
   const shot = await call("screenshot");
   assert.ok(shot.image && shot.image.data.length > 1000, "screenshot");
   assert.match((await call("eval", { code: "1+1" })).text, /2/);
   assert.ok((await call("open", { url: "about:config" })).err || true);
   const priv = await call("snapshot", { tabId: JSON.parse((await call("tabs")).text)[0].id });
+  if (KIND === "chromium") { // trusted input goes through the debugger protocol; check the page really sees trusted events
+    await call("navigate", { url: base });
+    await call("eval", { code: "window.__ev=[];for(const t of ['click','keydown','input'])document.addEventListener(t,e=>window.__ev.push(t+':'+e.isTrusted),true);0" });
+    const tt = await call("trusted_type", { selector: "#q", text: "real keys" });
+    assert.ok(!tt.err, "trusted_type: " + tt.text);
+    assert.match((await call("eval", { code: "document.getElementById('q').value" })).text, /real keys/);
+    const tc = await call("trusted_click", { selector: "#b" });
+    assert.ok(!tc.err, "trusted_click: " + tc.text);
+    assert.match((await call("eval", { code: "document.getElementById('out').textContent" })).text, /clicked/);
+    const tk = await call("trusted_key", { selector: "#q", key: "Control+a" });
+    assert.ok(!tk.err, "trusted_key: " + tk.text);
+    const evs = (await call("eval", { code: "JSON.stringify(window.__ev)" })).text;
+    assert.match(evs, /click:true/); assert.match(evs, /input:true/); assert.ok(!/:false/.test(evs), "all events trusted: " + evs);
+  }
   console.log("ALL PASSED");
 } catch (e) { failed = e; console.error("FAILED:", e.message); }
 finally {
   await client.close().catch(() => {});
-  try { process.kill(-webext.pid, "SIGTERM"); } catch {}
+  if (pwContext) await pwContext.close().catch(() => {});
+  if (webext) { try { process.kill(-webext.pid, "SIGTERM"); } catch {}
   await new Promise((r) => setTimeout(r, 3000));
-  try { process.kill(-webext.pid, "SIGKILL"); } catch {}
+  try { process.kill(-webext.pid, "SIGKILL"); } catch {} }
   srv.close();
   fs.rmSync(profile, { recursive: true, force: true }); // exact paths created above
   fs.rmSync(extCopy, { recursive: true, force: true });

@@ -1,14 +1,34 @@
-/* Settings page. Writes localStorage keys read by background.js (same extension origin; page scripts cannot reach them). */
+/* Settings page. Writes the keys that background.js reads: localStorage in Firefox, chrome.storage.local in Chromium. */
 "use strict";
+const B = globalThis.browser || globalThis.chrome;
+const FIREFOX = typeof B.runtime.getBrowserInfo === "function";
 const $ = (id) => document.getElementById(id);
-const get = (k, d) => { try { const v = localStorage.getItem("bmcp_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
-const put = (k, v) => localStorage.setItem("bmcp_" + k, JSON.stringify(v));
 
-$("blocked").value = get("blocked", []).join("\n");
-$("paused").checked = get("paused", false);
-$("endpoint").value = get("endpoint", "");
+async function load() {
+  const all = {};
+  if (FIREFOX) {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith("bmcp_")) try { all[k.slice(5)] = JSON.parse(localStorage.getItem(k)); } catch { /* ignore */ }
+    }
+  } else {
+    for (const [k, v] of Object.entries(await B.storage.local.get(null))) if (k.startsWith("bmcp_")) all[k.slice(5)] = v;
+  }
+  return all;
+}
+async function put(k, v) {
+  if (FIREFOX) localStorage.setItem("bmcp_" + k, JSON.stringify(v));
+  else await B.storage.local.set({ ["bmcp_" + k]: v });
+}
 
-$("save").addEventListener("click", () => {
+(async () => {
+  const cur = await load();
+  $("blocked").value = (cur.blocked || []).join("\n");
+  $("paused").checked = !!cur.paused;
+  $("endpoint").value = cur.endpoint || "";
+})();
+
+$("save").addEventListener("click", async () => {
   const status = $("status");
   const endpoint = $("endpoint").value.trim();
   // The token goes to this address, so refuse anything that is not this machine.
@@ -17,10 +37,10 @@ $("save").addEventListener("click", () => {
     status.textContent = "Server address must be 127.0.0.1, localhost or [::1].";
     return;
   }
-  put("blocked", $("blocked").value.split("\n").map((l) => l.trim()).filter(Boolean));
-  put("paused", $("paused").checked);
-  put("endpoint", endpoint.replace(/\/$/, ""));
-  if ($("token").value.trim()) { put("token", $("token").value.trim()); $("token").value = ""; }
+  await put("blocked", $("blocked").value.split("\n").map((l) => l.trim()).filter(Boolean));
+  await put("paused", $("paused").checked);
+  await put("endpoint", endpoint.replace(/\/$/, ""));
+  if ($("token").value.trim()) { await put("token", $("token").value.trim()); $("token").value = ""; }
   status.style.color = "";
   status.textContent = "Saved.";
 });
