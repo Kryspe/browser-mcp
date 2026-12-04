@@ -24,9 +24,11 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Syntax check
-        run: for f in server/*.mjs server/test/*.mjs extension/*.js; do node --check "$f" || exit 1; done
+        run: |
+          for f in server/*.mjs server/test/*.mjs extension/*.js; do node --check "$f" || exit 1; done
       - name: The repository copy of config.js must hold no token
-        run: grep -q 'token: ""' extension/config.js
+        run: |
+          grep -q 'token: ""' extension/config.js
       - name: Install server
         working-directory: server
         run: npm ci
