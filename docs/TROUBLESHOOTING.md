@@ -1,5 +1,9 @@
 # Troubleshooting
 
+## The extension is loaded but never appears in `browsers`
+
+Most likely it was loaded from the repository's `extension` folder, which has no token. Remove it in `about:debugging` (or `chrome://extensions`) and load the prepared copy instead: `node server/init.mjs` prints the path (Linux: `~/.local/share/browser-mcp/extension`). There is no error message because the server simply refuses the empty token.
+
 | Message or symptom | Cause and fix |
 |---|---|
 | `no browser connected: open Firefox/LibreWolf with the browser-mcp extension loaded` | The extension is not loaded (temporary add-ons vanish on restart), or the server just started (wait up to 10 s). Check `about:debugging#/runtime/this-firefox` and reload the extension. |
