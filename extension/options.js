@@ -26,6 +26,7 @@ async function put(k, v) {
   $("blocked").value = (cur.blocked || []).join("\n");
   $("paused").checked = !!cur.paused;
   $("quiet").checked = cur.mode === "quiet";
+  $("allowReload").checked = !!cur.allowReload;
   $("endpoint").value = cur.endpoint || "";
 })();
 
@@ -41,6 +42,7 @@ $("save").addEventListener("click", async () => {
   await put("blocked", $("blocked").value.split("\n").map((l) => l.trim()).filter(Boolean));
   await put("paused", $("paused").checked);
   await put("mode", $("quiet").checked ? "quiet" : "show");
+  await put("allowReload", $("allowReload").checked);
   await put("endpoint", endpoint.replace(/\/$/, ""));
   if ($("token").value.trim()) { await put("token", $("token").value.trim()); $("token").value = ""; }
   status.style.color = "";

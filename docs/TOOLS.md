@@ -71,3 +71,7 @@ Not covered: mouse movement or clicks at screen coordinates, so canvas widgets, 
 ## Show mode and quiet mode
 
 `click`, `type`, `hover` and `drag` show a cursor, ring and label and scroll to the target, unless the user ticked **Quiet mode** on the settings page: then nothing visible happens and `scroll` jumps back after 0.3 s. The agent cannot change the mode. `trusted_*` always scroll the target into view.
+
+## reload_extension
+
+Restarts the browser extension from its folder so an update takes effect. **Off by default**: the user must tick "Allow the agent to reload the extension" on the extension's settings page (the agent cannot reach that page). Firefox family only; on Chromium browsers it is refused and the reload icon on `chrome://extensions` has to be used. The browser reconnects within a few seconds. Security note: an agent that can both edit the extension's files and reload it could change the extension's own limits (blocked sites, pause), so enable it only for an AI client you trust.

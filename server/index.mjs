@@ -184,6 +184,7 @@ def("tabs", "List open tabs (id, title, url, active).", {});
 def("open", "Open a URL in a new tab (or the given tab). Waits for load.", { url: z.string(), tabId: tabId, newTab: z.boolean().optional().describe("default true") });
 def("navigate", "Load a URL in a tab. Waits for load.", { url: z.string(), tabId });
 def("go", "History navigation.", { action: z.enum(["back", "forward", "reload"]), tabId });
+def("reload_extension", "Restart the browser extension from its folder so an update takes effect (the browser reconnects within seconds). Refused unless the user enabled it on the extension's settings page.", {});
 def("activate", "Bring a tab to the front.", { tabId: z.number().int() });
 def("close", "Close a tab.", { tabId: z.number().int() });
 def("snapshot", "Page as text with [ref] ids on interactive elements. Use before click/type.", { tabId, maxChars: z.number().int().min(1000).max(200000).optional().describe("default 20000") }, "snapshot", { annotations: { readOnlyHint: true } });

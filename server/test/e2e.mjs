@@ -28,7 +28,7 @@ const LOG = path.join(os.tmpdir(), `bmcp-log-${process.pid}.log`);
 const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-ext-"));
 const { token } = ensureToken();
 installExtension({ dest: extCopy, port: PORT, token, family: KIND });
-fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"], mode: MODE })};\n`);
+fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"], mode: MODE, allowReload: !!process.env.BMCP_RELOAD })};\n`);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
 let webext = null, pwContext = null;
 if (KIND === "chromium") {
@@ -96,7 +96,7 @@ try {
   assert.ok(!(await call("downloads")).err);
 
   // blocked sites (localhost is blocked through config.js of the test copy)
-  assert.match((await call("browsers")).text, /"extension": "0\.5\.4"/, "extension version reported");
+  assert.match((await call("browsers")).text, /"extension": "0\.6\.0"/, "extension version reported");
   await call("navigate", { url: base });
   const blk = await call("navigate", { url: base.replace("127.0.0.1", "localhost") });
   assert.ok(blk.err && /blocked/.test(blk.text), "navigate to blocked host must fail: " + blk.text);
@@ -158,6 +158,17 @@ try {
   const overlayUp = (await call("eval", { code: "document.documentElement.lastElementChild.style.zIndex" })).text.includes("2147483647");
   if (MODE === "quiet") { assert.equal(scrolled, 0, "quiet: page must not scroll"); assert.ok(!overlayUp, "quiet: no overlay"); }
   else { assert.ok(scrolled > 1000, "show: page scrolled to target"); assert.ok(overlayUp, "show: overlay present"); }
+  if (process.env.BMCP_RELOAD && KIND === "firefox") { // reload through the tool, wait for the reconnect, check the extension still works
+    assert.match((await call("reload_extension")).text, /reloading/);
+    await new Promise((r) => setTimeout(r, 1500));
+    let back = false;
+    for (let i = 0; i < 40 && !back; i++) { back = /"name"/.test((await call("browsers")).text) && !(await call("tabs")).err; if (!back) await new Promise((r) => setTimeout(r, 500)); }
+    assert.ok(back, "extension did not come back after reload_extension");
+    assert.ok(!(await call("eval", { code: "1+1" })).err, "works after reload");
+  } else {
+    const r = await call("reload_extension");
+    assert.ok(r.err && /reloading is off|not supported on Chromium/.test(r.text), "reload refused by default: " + r.text);
+  }
   console.log("ALL PASSED");
 } catch (e) { failed = e; console.error("FAILED:", e.message); }
 finally {

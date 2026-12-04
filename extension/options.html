@@ -28,6 +28,9 @@
   <label><input type="checkbox" id="quiet"> Quiet mode</label>
   <p class="hint">Off (default): you see the agent's cursor glide to each element it clicks or types into, with a short label. On: the page does not move under you; no cursor, no scrolling, you only see the result (pages it opens, text it types). Only you can change this, the agent cannot.</p>
 
+  <label><input type="checkbox" id="allowReload"> Allow the agent to reload the extension</label>
+  <p class="hint">Off by default. When on, the agent can restart this extension from its folder, so an update takes effect without you clicking Reload. Leave it off if you do not fully trust your AI client: with it on, an agent that can also edit the extension's files could change how the extension behaves, including this page's limits.</p>
+
   <label for="token">Token (optional)</label>
   <p class="hint">Only needed if the extension was not installed with a built-in token (for example from addons.mozilla.org). Paste the contents of <code>~/.config/browser-mcp/token</code>. Stored only in this extension. Leave empty to keep the current one.</p>
   <input type="password" id="token" autocomplete="off" placeholder="unchanged">

@@ -35,6 +35,7 @@ const setting = {
   endpoint: () => stored("endpoint", "") || CONFIG.endpoint,
   token: () => stored("token", "") || CONFIG.token,
   paused: () => stored("paused", false),
+  allowReload: () => stored("allowReload", CONFIG.allowReload || false), // set by the user on the options page only
   mode: () => (stored("mode", CONFIG.mode || "show") === "quiet" ? "quiet" : "show"), // set by the user on the options page only
   blocked: () => [...(CONFIG.blocked || []), ...stored("blocked", [])].map(normHost).filter(Boolean),
 };
@@ -166,6 +167,14 @@ async function evalChromium(tabId, code) {
 }
 
 const H = {
+  // Reloads the extension from its folder (picks up an update). Off unless the user ticked it: an agent that can reload could edit the files first.
+  async reload_extension() {
+    // shortcut: on Chromium the service worker did not restart after runtime.reload() in testing, so it is refused there.
+    if (!FIREFOX) throw new Error("not supported on Chromium browsers: click the reload icon of browser-mcp on chrome://extensions (or edge://extensions)");
+    if (!setting.allowReload()) throw new Error("reloading is off: the user must tick \"Allow the agent to reload the extension\" on the extension's settings page");
+    setTimeout(() => B.runtime.reload(), 150); // after the answer has been sent
+    return { reloading: true, from: B.runtime.getManifest().version };
+  },
   // Current state of a tab once it has finished loading (max 3 s), so results do not show the page from before a click.
   async tabinfo({ tabId }) {
     await waitLoaded(tabId, 3000, true);
