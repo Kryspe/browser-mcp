@@ -99,14 +99,47 @@
     return el;
   }
 
+  // "Show" mode: a visible cursor, a ring around the target and a short label, so the user can follow what the agent does.
+  // The overlay lives in a closed shadow root outside <body>, ignores the pointer and is removed again when idle.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let ui = null, fade = 0;
+  function overlay() {
+    if (ui && ui.host.isConnected) return ui;
+    const host = document.createElement("div");
+    host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none";
+    const root = host.attachShadow({ mode: "closed" });
+    root.innerHTML = `<style>
+      .c{position:fixed;left:0;top:0;width:22px;height:22px;transition:transform .45s cubic-bezier(.22,.8,.3,1);will-change:transform}
+      .r{position:fixed;border:2px solid #7c3aed;border-radius:6px;background:rgba(124,58,237,.12);transition:all .3s;opacity:0}
+      .t{position:fixed;font:12px/1.3 system-ui,sans-serif;color:#fff;background:#5b21b6;padding:3px 8px;border-radius:6px;white-space:nowrap;transition:transform .45s cubic-bezier(.22,.8,.3,1)}
+    </style><div class="r"></div>
+    <svg class="c" viewBox="0 0 22 22"><path d="M3 2l15 7-6.5 2L9 18z" fill="#7c3aed" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    <div class="t"></div>`;
+    document.documentElement.appendChild(host);
+    return (ui = { host, cur: root.querySelector(".c"), ring: root.querySelector(".r"), tag: root.querySelector(".t") });
+  }
+  // Moves the cursor onto the element, rings it, waits for the glide to finish. No-op in quiet mode.
+  async function pointAt(p, el, text) {
+    if (p.quiet || !el) return;
+    el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+    const o = overlay(), r = el.getBoundingClientRect(), [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+    Object.assign(o.ring.style, { left: r.left - 3 + "px", top: r.top - 3 + "px", width: r.width + 6 + "px", height: r.height + 6 + "px", opacity: 1 });
+    o.cur.style.transform = `translate(${x - 3}px,${y - 2}px)`;
+    o.tag.style.transform = `translate(${x + 16}px,${y + 14}px)`;
+    o.tag.textContent = text;
+    clearTimeout(fade);
+    fade = setTimeout(() => { ui && ui.host.remove(); ui = null; }, 2500);
+    await sleep(480);
+  }
+
   const mouse = (el, type, x, y, button = 0) =>
     el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, composed: true, view: window, button, clientX: x, clientY: y }));
   const center = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
 
-  function click(p) {
+  async function click(p) {
     const el = resolve(p);
     if (el.disabled) throw new Error("element is disabled");
-    el.scrollIntoView({ block: "center", inline: "nearest" });
+    await pointAt(p, el, "click");
     const [x, y] = center(el);
     el.focus && el.focus({ preventScroll: true });
     if (p.button === "right") {
@@ -139,10 +172,10 @@
     return notCanceled;
   }
 
-  function type(p) {
+  async function type(p) {
     const el = resolve(p);
-    el.scrollIntoView({ block: "center" });
-    el.focus();
+    await pointAt(p, el, "typing");
+    el.focus({ preventScroll: true });
     const isField = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
     if (!isField && !el.isContentEditable) throw new Error("target is not a text field");
     if (!p.append) selectAll(el);
@@ -163,27 +196,35 @@
     return { typed: p.text.length + " chars", value: isField && el.type !== "password" ? clean(el.value, 80) : undefined };
   }
 
-  function scroll(p) {
+  async function scroll(p) {
     const el = p.ref || p.selector || p.text ? resolve(p) : null;
     const box = el || document.scrollingElement;
+    const before = box.scrollTop;
     const step = p.amount ?? Math.round(innerHeight * 0.8);
     const top = { up: box.scrollTop - step, down: box.scrollTop + step, top: 0, bottom: box.scrollHeight }[p.direction];
     box.scrollTo({ top, behavior: "instant" });
-    return { scrollTop: Math.round(box.scrollTop), scrollHeight: box.scrollHeight };
+    const result = { scrollTop: Math.round(box.scrollTop), scrollHeight: box.scrollHeight };
+    if (p.quiet) { // shortcut: lazy content only loads while the new position is on screen, so it is shown for 300 ms before jumping back
+      await sleep(300);
+      box.scrollTo({ top: before, behavior: "instant" });
+    }
+    return result;
   }
 
-  function hover(p) {
+  async function hover(p) {
     const el = resolve(p);
-    el.scrollIntoView({ block: "center", inline: "nearest" });
+    await pointAt(p, el, "hover");
     const [x, y] = center(el);
     for (const t of ["pointerover", "mouseover", "pointerenter", "mouseenter", "pointermove", "mousemove"]) mouse(el, t, x, y);
     return { hovered: describe(el, p.ref || "-") };
   }
 
   // HTML5 drag and drop with a DataTransfer. Libraries that listen to raw mouse events need real input instead.
-  function drag(p) {
+  async function drag(p) {
     const src = resolve(p);
     const dst = resolve({ op: "drag", ref: p.toRef, selector: p.toSelector, text: p.toText, index: p.toIndex });
+    await pointAt(p, src, "drag");
+    await pointAt(p, dst, "drop");
     const dt = new DataTransfer();
     const [sx, sy] = center(src), [dx, dy] = center(dst);
     const ev = (el, type, x, y) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, dataTransfer: dt }));
@@ -211,10 +252,11 @@
   }
 
   // Focus without activating: used before OS-level key presses. Reports what was focused so the caller can choose Enter or Space.
-  function focus(p) {
+  async function focus(p) {
     if (!(p.ref || p.selector || p.text)) return {};
     const el = resolve(p);
-    el.scrollIntoView({ block: "center", inline: "nearest" });
+    el.scrollIntoView({ block: "center", inline: "nearest" }); // real mouse/keys need the element on screen, even in quiet mode
+    await pointAt(p, el, "trusted input");
     el.focus();
     if (p.select) selectAll(el);
     else if (p.end && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) el.setSelectionRange(el.value.length, el.value.length);

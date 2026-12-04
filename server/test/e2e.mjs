@@ -12,12 +12,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { installExtension, ensureToken } from "../provision.mjs";
 const KIND = process.env.BROWSER_KIND || "firefox";
+const MODE = process.env.BMCP_MODE === "quiet" ? "quiet" : "show";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = `<!doctype html><title>Test page</title><h1>Hello</h1><p>Some text here.</p>
 <input id="q" placeholder="search"><button id="b" onclick="document.getElementById('out').textContent='clicked'">Press me</button>
 <form onsubmit="event.preventDefault();document.getElementById('out').textContent='submitted:'+document.getElementById('f').value"><input id="f" name="f"></form>
-<div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><a href="/two">Second page</a> <a href="http://localhost:PORT/two">Blocked link</a>`;
+<div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><button id="far" style="margin-top:3000px" onclick="document.getElementById('out').textContent='far'">Far away</button><a href="/two">Second page</a> <a href="http://localhost:PORT/two">Blocked link</a>`;
 const srv = http.createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end(req.url === "/two" ? "<title>Two</title><h1>Page two</h1>" : PAGE.replace("PORT", req.socket.localPort)); });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${srv.address().port}`;
@@ -27,7 +28,7 @@ const LOG = path.join(os.tmpdir(), `bmcp-log-${process.pid}.log`);
 const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-ext-"));
 const { token } = ensureToken();
 installExtension({ dest: extCopy, port: PORT, token, family: KIND });
-fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"] })};\n`);
+fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"], mode: MODE })};\n`);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
 let webext = null, pwContext = null;
 if (KIND === "chromium") {
@@ -95,7 +96,7 @@ try {
   assert.ok(!(await call("downloads")).err);
 
   // blocked sites (localhost is blocked through config.js of the test copy)
-  assert.match((await call("browsers")).text, /"extension": "0\.4\.0"/, "extension version reported");
+  assert.match((await call("browsers")).text, /"extension": "0\.5\.0"/, "extension version reported");
   await call("navigate", { url: base });
   const blk = await call("navigate", { url: base.replace("127.0.0.1", "localhost") });
   assert.ok(blk.err && /blocked/.test(blk.text), "navigate to blocked host must fail: " + blk.text);
@@ -148,6 +149,14 @@ try {
     const evs = (await call("eval", { code: "JSON.stringify(window.__ev)" })).text;
     assert.match(evs, /click:true/); assert.match(evs, /input:true/); assert.ok(!/:false/.test(evs), "all events trusted: " + evs);
   }
+  // show mode: cursor overlay appears and the page scrolls to the target; quiet mode: neither happens
+  await call("navigate", { url: base });
+  await call("click", { selector: "#far" });
+  assert.match((await call("eval", { code: "document.getElementById('out').textContent" })).text, /far/, "far click works in both modes");
+  const scrolled = Number((await call("eval", { code: "scrollY" })).text.replace(/\D/g, ""));
+  const overlayUp = (await call("eval", { code: "document.documentElement.lastElementChild.style.zIndex" })).text.includes("2147483647");
+  if (MODE === "quiet") { assert.equal(scrolled, 0, "quiet: page must not scroll"); assert.ok(!overlayUp, "quiet: no overlay"); }
+  else { assert.ok(scrolled > 1000, "show: page scrolled to target"); assert.ok(overlayUp, "show: overlay present"); }
   console.log("ALL PASSED");
 } catch (e) { failed = e; console.error("FAILED:", e.message); }
 finally {

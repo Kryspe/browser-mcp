@@ -28,6 +28,12 @@ jobs:
         env:
           BROWSER_KIND: chromium
         run: node test/e2e.mjs
+      - name: End-to-end test, quiet mode
+        working-directory: server
+        env:
+          BROWSER_KIND: chromium
+          BMCP_MODE: quiet
+        run: node test/e2e.mjs
 
   firefox:
     name: Firefox e2e (ubuntu-latest)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Show mode (default): visible agent cursor, target ring and label. Quiet mode (settings page): no overlay, no scrolling, only results. Only the user can switch it.
+
 ## 0.4.0
 
 - Chromium family support (Chrome, Edge, Brave, Opera, Vivaldi): Manifest V3 extension with service worker keepalive, shared `background.js`.
