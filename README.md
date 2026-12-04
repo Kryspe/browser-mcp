@@ -66,7 +66,7 @@ Full instructions, other MCP clients, permanent installation and troubleshooting
 - **Show or quiet mode:** by default you see the agent work: a purple cursor glides to each element it clicks or types into, with a ring and a short label ("click", "typing"). Tick **Quiet mode** on the extension's settings page and the page no longer moves under you: no cursor, no scrolling, you only see the results (pages it opens, text it types). Only you can change it, the agent cannot.
 - **Toolbar button:** shows a red `AI` badge while the agent is acting, and one click pauses it (`||`). Click again to resume.
 - **Blocked sites:** list domains (bank, mail, admin panels) that the agent can neither read nor act on, and that are hidden from tab, history, bookmark and cookie lists. Set them on the extension's settings page or in `~/.config/browser-mcp/blocked.txt`. The agent cannot change the list.
-- **Action log:** `~/.config/browser-mcp/actions.log` records time, browser, tool and site for every call, never page content, typed text, code or cookie values.
+- **Action log:** `~/.config/browser-mcp/actions.log` records time, browser, tool, site and how long the call took for every call, never page content, typed text, code or cookie values.
 
 Details in [docs/SETUP.md](docs/SETUP.md#settings-blocked-sites-pause-and-log) and [SECURITY.md](SECURITY.md).
 

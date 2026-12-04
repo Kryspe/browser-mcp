@@ -109,9 +109,9 @@
     host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647;pointer-events:none";
     const root = host.attachShadow({ mode: "closed" });
     root.innerHTML = `<style>
-      .c{position:fixed;left:0;top:0;width:22px;height:22px;transition:transform .45s cubic-bezier(.22,.8,.3,1);will-change:transform}
+      .c{position:fixed;left:0;top:0;width:22px;height:22px;transition:transform .28s cubic-bezier(.22,.8,.3,1);will-change:transform}
       .r{position:fixed;border:2px solid #7c3aed;border-radius:6px;background:rgba(124,58,237,.12);transition:all .3s;opacity:0}
-      .t{position:fixed;font:12px/1.3 system-ui,sans-serif;color:#fff;background:#5b21b6;padding:3px 8px;border-radius:6px;white-space:nowrap;transition:transform .45s cubic-bezier(.22,.8,.3,1)}
+      .t{position:fixed;font:12px/1.3 system-ui,sans-serif;color:#fff;background:#5b21b6;padding:3px 8px;border-radius:6px;white-space:nowrap;transition:transform .28s cubic-bezier(.22,.8,.3,1)}
     </style><div class="r"></div>
     <svg class="c" viewBox="0 0 22 22"><path d="M3 2l15 7-6.5 2L9 18z" fill="#7c3aed" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
     <div class="t"></div>`;
@@ -129,7 +129,7 @@
     o.tag.textContent = "Claudie: " + text;
     clearTimeout(fade);
     fade = setTimeout(() => { ui && ui.host.remove(); ui = null; }, 2500);
-    await sleep(480);
+    await sleep(300);
   }
 
   const mouse = (el, type, x, y, button = 0) =>

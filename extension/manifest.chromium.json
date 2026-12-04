@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "browser-mcp bridge",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Lets a local MCP server (Claude Code) read and drive this browser over a token-protected localhost WebSocket.",
   "minimum_chrome_version": "116",
   "permissions": ["tabs", "storage", "cookies", "history", "bookmarks", "downloads", "downloads.open", "scripting", "alarms", "debugger"],

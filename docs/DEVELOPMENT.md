@@ -66,3 +66,9 @@ Not done yet. What is ready: the token and address are set on the extension's se
 
 - Firefox stays on Manifest V2 because it keeps persistent background pages there; Chromium requires MV3, hence the second manifest and the keepalive (server ping every 20 s plus a 30 s alarm).
 - Ideas not done: OS-level mouse input (uinput/ydotool needs a root-owned device and a daemon, which was a deliberate non-goal), file upload through the native chooser, cross-origin iframes, a options page for the token.
+
+## Performance
+
+Every call is timed in the action log: `ms` is the whole call, `extMs` the time inside the extension. Measured with the end-to-end test (`BMCP_TIMINGS=1 node test/e2e.mjs` prints the log), the server adds about 1 ms per call; everything else is the browser and deliberate waits. That is why the server stays in Node: a Rust rewrite would not change these numbers.
+
+Typical averages on Chromium (Linux, local test page): snapshot, eval, cookies 1 to 2 ms; click and type about 140 ms in quiet mode and 340 ms in show mode (200 ms waiting for a navigation to start, 300 ms cursor glide); `go back` 0.2 s. Waits are event based: after an action the extension waits 200 ms for a navigation to begin and then until the page has loaded, instead of a fixed 400 ms. A navigation that starts later than that (a delayed script) is reported with the old url; call `tabs` again.

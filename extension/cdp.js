@@ -82,7 +82,7 @@ H.trusted = async (p) => {
     if (!targeted) throw new Error("give ref, selector or text");
     const info = await find({});
     await cdpClick(id, info.center.x, info.center.y, "left", p.double ? 2 : 1);
-    await sleep(400);
+    await sleep(200); // let a navigation start; tab() then waits for it to finish
     return { clicked: info.label || info.tag, via: "real mouse event", tab: await tab() };
   }
   if (p.kind === "key") {
