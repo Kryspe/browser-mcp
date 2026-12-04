@@ -1,6 +1,6 @@
 ---
 name: browser-mcp
-description: Use when the user wants Claude to do something in their own Firefox or LibreWolf browser (open or read pages they are logged in to, fill forms, click, take screenshots, manage tabs, look at cookies or history) through the browser MCP tools. Not for headless testing in a separate browser.
+description: Use when the user wants Claude to do something in their own Firefox, LibreWolf, Chrome, Edge or Brave browser (open or read pages they are logged in to, fill forms, click, take screenshots, manage tabs, look at cookies or history) through the browser MCP tools. Not for headless testing in a separate browser.
 ---
 
 # Working in the user's real browser

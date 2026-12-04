@@ -1,12 +1,35 @@
-/* browser-mcp background page: WebSocket client + browser-level operations. */
+/* browser-mcp background: WebSocket client + browser-level operations.
+   Runs as a persistent background page in Firefox (MV2) and as a service worker in Chromium (MV3, via service-worker.js). */
 "use strict";
+
+const B = globalThis.browser || globalThis.chrome;
+const FIREFOX = typeof B.runtime.getBrowserInfo === "function"; // Chromium has no getBrowserInfo
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* ---------- settings, blocked sites, pause ----------
-   Settings live in this page's localStorage: page scripts and the eval tool run in the content-script world, where
-   localStorage is the web page's, so the agent cannot read or change them. Defaults come from config.js. */
-const stored = (k, d) => { try { const v = localStorage.getItem("bmcp_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
+   Firefox: settings live in this page's localStorage. Page scripts and the eval tool run in the content-script world,
+   where localStorage is the web page's, so the agent cannot read or change them.
+   Chromium: chrome.storage.local, restricted to trusted extension contexts (content scripts cannot touch it).
+   Defaults come from config.js. All reads go through CACHE, loaded at start. */
+const CACHE = {};
+async function loadSettings() {
+  if (FIREFOX) {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k.startsWith("bmcp_")) try { CACHE[k.slice(5)] = JSON.parse(localStorage.getItem(k)); } catch { /* ignore a corrupt entry */ }
+    }
+    return;
+  }
+  try { await B.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }); } catch { /* older Chromium: content scripts here only run our own ops */ }
+  for (const [k, v] of Object.entries(await B.storage.local.get(null))) if (k.startsWith("bmcp_")) CACHE[k.slice(5)] = v;
+}
+function saveSetting(k, v) {
+  CACHE[k] = v;
+  if (FIREFOX) localStorage.setItem("bmcp_" + k, JSON.stringify(v));
+  else B.storage.local.set({ ["bmcp_" + k]: v });
+}
+const stored = (k, d) => (k in CACHE ? CACHE[k] : d);
 const normHost = (h) => String(h).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/:?#].*$/, "").replace(/^\*?\./, "");
 const setting = {
   endpoint: () => stored("endpoint", "") || CONFIG.endpoint,
@@ -25,22 +48,22 @@ const dropBlocked = (arr, urlOf) => arr.filter((x) => !blockedHost(urlOf(x) || "
 let busy = 0;
 function paintBadge() {
   const paused = setting.paused();
-  browser.browserAction.setBadgeText({ text: paused ? "||" : busy > 0 ? "AI" : "" });
-  browser.browserAction.setBadgeBackgroundColor({ color: paused ? "#4b5563" : "#b91c1c" });
-  browser.browserAction.setTitle({ title: paused ? "browser-mcp is paused: click to resume" : "browser-mcp: click to pause the agent" });
+  const act = B.action || B.browserAction; // MV3 renamed browserAction to action
+  act.setBadgeText({ text: paused ? "||" : busy > 0 ? "AI" : "" });
+  act.setBadgeBackgroundColor({ color: paused ? "#4b5563" : "#b91c1c" });
+  act.setTitle({ title: paused ? "browser-mcp is paused: click to resume" : "browser-mcp: click to pause the agent" });
 }
-browser.browserAction.onClicked.addListener(() => { localStorage.setItem("bmcp_paused", JSON.stringify(!setting.paused())); paintBadge(); });
-paintBadge();
+(B.action || B.browserAction).onClicked.addListener(async () => { await loadSettings(); saveSetting("paused", !setting.paused()); paintBadge(); });
 
 // Methods that act on one tab: refused when that tab shows a blocked site. tabs/tabinfo/activate/close only get redacted output.
-const TAB_METHODS = new Set(["snapshot", "click", "type", "press", "scroll", "hover", "drag", "wait", "focus", "screenshot", "eval", "go"]);
+const TAB_METHODS = new Set(["snapshot", "click", "type", "press", "scroll", "hover", "drag", "wait", "focus", "screenshot", "eval", "go", "trusted"]);
 async function guard(method, p) {
   if (setting.paused()) throw new Error("paused by the user (browser-mcp toolbar button): ask them to resume it");
   const urls = [];
   if (TAB_METHODS.has(method)) {
     const t = await resolveTab(p.tabId);
     // the settings page holds the blocklist and pause switch: never let the agent act on it
-    if ((t.url || "").startsWith(browser.runtime.getURL(""))) throw new Error("the extension's own pages are off limits to the agent");
+    if ((t.url || "").startsWith(B.runtime.getURL(""))) throw new Error("the extension's own pages are off limits to the agent");
     urls.push(t.url);
   }
   if (p.url) urls.push(p.url);
@@ -58,42 +81,50 @@ const redact = {
 };
 
 async function getId() {
-  const s = await browser.storage.local.get("id");
+  const s = await B.storage.local.get("id");
   if (s.id) return s.id;
   const id = crypto.randomUUID();
-  await browser.storage.local.set({ id });
+  await B.storage.local.set({ id });
   return id;
 }
 
 async function resolveTab(tabId) {
-  if (tabId) return browser.tabs.get(tabId).catch(() => { throw new Error(`no tab with id ${tabId}: call tabs to list the current ids`); });
-  const [t] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+  if (tabId) return B.tabs.get(tabId).catch(() => { throw new Error(`no tab with id ${tabId}: call tabs to list the current ids`); });
+  const [t] = await B.tabs.query({ active: true, lastFocusedWindow: true });
   if (!t) throw new Error("no active tab");
   return t;
 }
 
 function waitLoaded(tabId, ms = 20000) {
   return new Promise((resolve) => {
-    const done = () => { browser.tabs.onUpdated.removeListener(on); clearTimeout(timer); resolve(); };
+    const done = () => { B.tabs.onUpdated.removeListener(on); clearTimeout(timer); resolve(); };
     const on = (id, info) => { if (id === tabId && info.status === "complete") done(); };
     const timer = setTimeout(done, ms);
-    browser.tabs.onUpdated.addListener(on);
+    B.tabs.onUpdated.addListener(on);
   });
 }
 
 // Content script is declared in the manifest, but tabs open before install or discarded tabs lack it: inject and retry.
+// The content script answers {ok, result} or {ok:false, error} so that errors read the same in every browser.
 async function ask(tabId, msg) {
+  const send = async () => {
+    const r = await B.tabs.sendMessage(tabId, msg);
+    if (!r) throw new Error("the page script did not answer (page still loading or navigated away): try again");
+    if (!r.ok) throw new Error(r.error);
+    return r.result;
+  };
   try {
-    return await browser.tabs.sendMessage(tabId, msg);
+    return await send();
   } catch (err) {
     // only "no listener" means the script is missing; real errors from the page script pass through
     if (!/Receiving end|Could not establish/i.test(String(err.message))) throw err;
     try {
-      await browser.tabs.executeScript(tabId, { file: "content.js" });
+      if (FIREFOX) await B.tabs.executeScript(tabId, { file: "content.js" });
+      else await B.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
     } catch (e) {
-      throw new Error("cannot run on this page (about:, addons site, view-source: and PDF viewer are blocked by the browser): " + e.message);
+      throw new Error("cannot run on this page (browser-internal pages, extension stores, view-source: and PDF viewers are blocked by the browser): " + e.message);
     }
-    return browser.tabs.sendMessage(tabId, msg);
+    return send();
   }
 }
 
@@ -102,44 +133,71 @@ const brief = (t) => (blockedHost(t.url || "") ? { id: t.id, title: "[blocked si
 // After an action that may navigate, report where the tab ended up.
 async function withState(tabId, result) {
   await sleep(400);
-  const t = await browser.tabs.get(tabId);
+  const t = await B.tabs.get(tabId);
   return Object.assign({}, result, { tab: brief(t) });
+}
+
+// Chromium: run in the page world (so page globals are directly visible). Strict page CSP forbids eval there: fall back to the debugger protocol.
+async function evalChromium(tabId, code) {
+  let out;
+  try {
+    [{ result: out }] = await B.scripting.executeScript({
+      target: { tabId }, world: "MAIN", args: [code],
+      func: async (c) => {
+        try { const v = await (0, eval)(c); return { ok: true, v: v === undefined ? "undefined" : JSON.parse(JSON.stringify(v)) }; }
+        catch (e) { return { ok: false, csp: !!e && e.name === "EvalError", msg: String((e && e.message) || e) }; }
+      },
+    });
+  } catch (e) { throw new Error("cannot run on this page: " + e.message); }
+  if (!out) throw new Error("no result (the page navigated or scripting is blocked here)");
+  if (out.ok) return out.v;
+  if (out.csp && typeof cdpEval === "function") return cdpEval(tabId, code);
+  throw new Error("eval failed: " + out.msg);
 }
 
 const H = {
   // Current state of a tab once it has finished loading (max 3 s), so results do not show the page from before a click.
   async tabinfo({ tabId }) {
-    let t = await browser.tabs.get(tabId);
-    for (let i = 0; i < 10 && t.status !== "complete"; i++) { await sleep(300); t = await browser.tabs.get(tabId); }
+    let t = await B.tabs.get(tabId);
+    for (let i = 0; i < 10 && t.status !== "complete"; i++) { await sleep(300); t = await B.tabs.get(tabId); }
     return brief(t);
   },
   async tabs() {
-    return (await browser.tabs.query({})).map((t) => Object.assign(brief(t), { window: t.windowId }));
+    return (await B.tabs.query({})).map((t) => Object.assign(brief(t), { window: t.windowId }));
   },
   async open({ url, tabId, newTab = true }) {
-    const t = newTab && !tabId ? await browser.tabs.create({ url }) : await browser.tabs.update(tabId || (await resolveTab()).id, { url });
+    const t = newTab && !tabId ? await B.tabs.create({ url }) : await B.tabs.update(tabId || (await resolveTab()).id, { url });
     await waitLoaded(t.id);
-    return brief(await browser.tabs.get(t.id));
+    return brief(await B.tabs.get(t.id));
   },
   async navigate({ url, tabId }) {
     const t = await resolveTab(tabId);
-    await browser.tabs.update(t.id, { url });
+    await B.tabs.update(t.id, { url });
     await waitLoaded(t.id);
-    return brief(await browser.tabs.get(t.id));
+    return brief(await B.tabs.get(t.id));
   },
   async go({ action, tabId }) {
     const t = await resolveTab(tabId);
-    if (action === "back") await browser.tabs.goBack(t.id);
-    else if (action === "forward") await browser.tabs.goForward(t.id);
-    else await browser.tabs.reload(t.id);
+    // Chromium's back button skips entries made without a user gesture (every page we click through), so fall back to history.go.
+    const step = async (d) => {
+      try { await (d < 0 ? B.tabs.goBack(t.id) : B.tabs.goForward(t.id)); }
+      catch (e) {
+        if (FIREFOX) throw e;
+        await B.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: (n) => history.go(n), args: [d] });
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    };
+    if (action === "back") await step(-1);
+    else if (action === "forward") await step(1);
+    else await B.tabs.reload(t.id);
     await waitLoaded(t.id);
-    return brief(await browser.tabs.get(t.id));
+    return brief(await B.tabs.get(t.id));
   },
   async activate({ tabId }) {
-    return brief(await browser.tabs.update(tabId, { active: true }));
+    return brief(await B.tabs.update(tabId, { active: true }));
   },
   async close({ tabId }) {
-    await browser.tabs.remove(tabId);
+    await B.tabs.remove(tabId);
     return { closed: tabId };
   },
   async snapshot({ tabId, maxChars }) {
@@ -156,22 +214,22 @@ const H = {
   // Activates the tab, optionally focuses an element in it, and reports the tab title so the server can find the OS window.
   async focus(p) {
     const t = await resolveTab(p.tabId);
-    await browser.tabs.update(t.id, { active: true });
+    await B.tabs.update(t.id, { active: true });
     const el = await ask(t.id, Object.assign({ op: "focus" }, p));
-    return Object.assign({}, el, { tab: brief(await browser.tabs.get(t.id)) });
+    return Object.assign({}, el, { tab: brief(await B.tabs.get(t.id)) });
   },
 
   async cookies({ action = "list", url, domain, name, value, path, secure, httpOnly, sameSite, expires, includeValues, limit = 200 }) {
     if (action === "set") {
       if (!url || !name) throw new Error("set needs url and name");
-      const c = await browser.cookies.set({ url, name, value: value || "", path, secure, httpOnly, sameSite, expirationDate: expires });
+      const c = await B.cookies.set({ url, name, value: value || "", path, secure, httpOnly, sameSite, expirationDate: expires });
       return { set: c.name, domain: c.domain };
     }
     if (action === "remove") {
       if (!url || !name) throw new Error("remove needs url and name");
-      return (await browser.cookies.remove({ url, name })) || { removed: false };
+      return (await B.cookies.remove({ url, name })) || { removed: false };
     }
-    const all = await browser.cookies.getAll({ url, domain, name });
+    const all = await B.cookies.getAll({ url, domain, name });
     const list = all.slice(0, limit).map((c) => ({
       name: c.name, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, expires: c.expirationDate,
       value: includeValues ? c.value : undefined,
@@ -179,45 +237,48 @@ const H = {
     return { total: all.length, shown: list.length, cookies: list };
   },
   async history({ action = "search", query = "", maxResults = 50, startTime, url }) {
-    if (action === "delete") { await browser.history.deleteUrl({ url }); return { deleted: url }; }
-    const r = await browser.history.search({ text: query, maxResults, startTime: startTime ? new Date(startTime).getTime() : 0 });
+    if (action === "delete") { await B.history.deleteUrl({ url }); return { deleted: url }; }
+    const r = await B.history.search({ text: query, maxResults, startTime: startTime ? new Date(startTime).getTime() : 0 });
     return r.map((h) => ({ title: h.title, url: h.url, lastVisit: new Date(h.lastVisitTime).toISOString(), visits: h.visitCount }));
   },
   async bookmarks({ action = "search", query = "", title, url, id, parentId }) {
-    if (action === "add") { const b = await browser.bookmarks.create({ title, url, parentId }); return { id: b.id, title: b.title, url: b.url }; }
-    if (action === "remove") { await browser.bookmarks.remove(id); return { removed: id }; }
+    if (action === "add") { const b = await B.bookmarks.create({ title, url, parentId }); return { id: b.id, title: b.title, url: b.url }; }
+    if (action === "remove") { await B.bookmarks.remove(id); return { removed: id }; }
     if (action === "tree") {
       const out = [];
-      (function walk(n, depth) { if (out.length < 400) { out.push({ id: n.id, depth, title: n.title, url: n.url }); (n.children || []).forEach((c) => walk(c, depth + 1)); } })({ id: "root", title: "", children: await browser.bookmarks.getTree() }, 0);
+      (function walk(n, depth) { if (out.length < 400) { out.push({ id: n.id, depth, title: n.title, url: n.url }); (n.children || []).forEach((c) => walk(c, depth + 1)); } })({ id: "root", title: "", children: await B.bookmarks.getTree() }, 0);
       return out;
     }
-    return (await browser.bookmarks.search(query)).slice(0, 100).map((b) => ({ id: b.id, title: b.title, url: b.url }));
+    return (await B.bookmarks.search(query)).slice(0, 100).map((b) => ({ id: b.id, title: b.title, url: b.url }));
   },
   async downloads({ action = "list", url, filename, id, limit = 20 }) {
-    if (action === "start") { const d = await browser.downloads.download({ url, filename, saveAs: false }); return { id: d }; }
-    if (action === "cancel") { await browser.downloads.cancel(id); return { cancelled: id }; }
-    if (action === "open") { await browser.downloads.open(id); return { opened: id }; }
-    const r = await browser.downloads.search({ orderBy: ["-startTime"], limit });
+    if (action === "start") { const d = await B.downloads.download({ url, filename, saveAs: false }); return { id: d }; }
+    if (action === "cancel") { await B.downloads.cancel(id); return { cancelled: id }; }
+    if (action === "open") { await B.downloads.open(id); return { opened: id }; }
+    const r = await B.downloads.search({ orderBy: ["-startTime"], limit });
     return r.map((d) => ({ id: d.id, filename: d.filename, url: d.url, state: d.state, bytes: d.bytesReceived, total: d.totalBytes }));
   },
   async windows({ action = "list", windowId, url, state }) {
-    if (action === "create") { const w = await browser.windows.create({ url }); return { id: w.id }; }
-    if (action === "close") { await browser.windows.remove(windowId); return { closed: windowId }; }
-    if (action === "focus") { await browser.windows.update(windowId, { focused: true }); return { focused: windowId }; }
-    if (action === "state") { await browser.windows.update(windowId, { state }); return { windowId, state }; }
-    return (await browser.windows.getAll({ populate: true })).map((w) => ({ id: w.id, focused: w.focused, state: w.state, tabs: w.tabs.length, incognito: w.incognito }));
+    if (action === "create") { const w = await B.windows.create({ url }); return { id: w.id }; }
+    if (action === "close") { await B.windows.remove(windowId); return { closed: windowId }; }
+    if (action === "focus") { await B.windows.update(windowId, { focused: true }); return { focused: windowId }; }
+    if (action === "state") { await B.windows.update(windowId, { state }); return { windowId, state }; }
+    return (await B.windows.getAll({ populate: true })).map((w) => ({ id: w.id, focused: w.focused, state: w.state, tabs: w.tabs.length, incognito: w.incognito }));
   },
   async screenshot({ tabId, scale = 0.7, format = "jpeg" }) {
     const t = await resolveTab(tabId);
-    if (!t.active) { await browser.tabs.update(t.id, { active: true }); await sleep(250); }
-    const dataUrl = await browser.tabs.captureVisibleTab(t.windowId, { format, quality: 70, scale });
+    if (!t.active) { await B.tabs.update(t.id, { active: true }); await sleep(250); }
+    const opts = { format, quality: 70 };
+    if (FIREFOX) opts.scale = scale; // Chromium rejects unknown options
+    const dataUrl = await B.tabs.captureVisibleTab(t.windowId, opts);
     return { dataUrl };
   },
   async eval({ tabId, code }) {
     const t = await resolveTab(tabId);
+    if (!FIREFOX) return evalChromium(t.id, code);
     let r;
     try {
-      [r] = await browser.tabs.executeScript(t.id, { code });
+      [r] = await B.tabs.executeScript(t.id, { code });
     } catch (e) {
       throw new Error("eval failed: " + e.message);
     }
@@ -229,23 +290,34 @@ const H = {
 let ws = null;
 let backoff = 1000;
 
+async function identity() {
+  if (FIREFOX) {
+    const info = await B.runtime.getBrowserInfo().catch(() => ({ name: "Firefox" }));
+    // LibreWolf reports itself as "Firefox"; tell it apart by its defaults: Global Privacy Control on, WebGL off (heuristic, see README).
+    if (info.name === "Firefox" && navigator.globalPrivacyControl === true && !document.createElement("canvas").getContext("webgl")) info.name = "LibreWolf";
+    return { name: info.name, family: "firefox" };
+  }
+  const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);
+  const name = brands.includes("Microsoft Edge") ? "Edge" : brands.includes("Brave") ? "Brave" : brands.includes("Opera") ? "Opera" : brands.includes("Vivaldi") ? "Vivaldi" : brands.includes("Google Chrome") ? "Chrome" : "Chromium";
+  return { name, family: "chromium" };
+}
+
 async function connect() {
   if (ws && ws.readyState <= WebSocket.OPEN) return;
+  if (!connect.ready) return; // settings not loaded yet
   const id = await getId();
-  const info = await browser.runtime.getBrowserInfo().catch(() => ({ name: "browser" }));
-  // LibreWolf reports itself as "Firefox"; tell it apart by its defaults: Global Privacy Control on, WebGL off (heuristic, see README).
-  if (info.name === "Firefox" && navigator.globalPrivacyControl === true && !document.createElement("canvas").getContext("webgl")) info.name = "LibreWolf";
+  const who = await identity();
   let sock;
   try { sock = new WebSocket(setting.endpoint() + "/?token=" + encodeURIComponent(setting.token())); } catch { return; }
   ws = sock;
   sock.onopen = () => {
     backoff = 1000;
-    sock.send(JSON.stringify({ t: "hello", id, name: info.name, ua: navigator.userAgent, version: browser.runtime.getManifest().version, options: browser.runtime.getURL("options.html") }));
+    sock.send(JSON.stringify({ t: "hello", id, name: who.name, family: who.family, ua: navigator.userAgent, version: B.runtime.getManifest().version, options: B.runtime.getURL("options.html") }));
   };
   sock.onmessage = async (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.t !== "req") return;
+    if (m.t !== "req") return; // "ping" from the server only keeps a Chromium service worker alive
     busy++; paintBadge();
     try {
       if (!H[m.method]) throw new Error("unknown method " + m.method);
@@ -262,8 +334,20 @@ async function connect() {
   sock.onclose = () => { ws = null; setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 10000); };
   sock.onerror = () => { try { sock.close(); } catch {} };
 }
-window.addEventListener("storage", (e) => {
-  if (e.key === "bmcp_token" || e.key === "bmcp_endpoint") { try { ws && ws.close(); } catch {} }
+// Settings changed on the options page: reload, reconnect if the address or token changed, repaint the badge.
+async function onSettingsChanged(key) {
+  await loadSettings();
+  if (!key || key === "bmcp_token" || key === "bmcp_endpoint") { try { ws && ws.close(); } catch { /* already closed */ } }
   paintBadge();
-});
-connect();
+}
+if (FIREFOX) window.addEventListener("storage", (e) => onSettingsChanged(e.key));
+else B.storage.onChanged.addListener((changes, area) => { if (area === "local") onSettingsChanged(Object.keys(changes).find((k) => k.startsWith("bmcp_"))); });
+
+// Entry point for both families; the Chromium service worker also calls it from alarms (see service-worker.js).
+async function start() {
+  await loadSettings();
+  connect.ready = true;
+  paintBadge();
+  connect();
+}
+start();

@@ -4,9 +4,12 @@
 
 ```
 extension/
-  manifest.json     MV2, persistent background page, content script on <all_urls>
+  manifest.json            Firefox, MV2, persistent background page, content script on <all_urls>
+  manifest.chromium.json   Chromium family, MV3 (renamed to manifest.json in the prepared copy)
+  service-worker.js        Chromium entry: importScripts(config, background, cdp), alarm keepalive
+  cdp.js                   Chromium only: debugger-protocol input (trusted_*) and eval fallback
   background.js     WebSocket client, guard (pause, blocked sites), badge, browser-level handlers
-  options.html/.js  settings page (blocked sites, pause, token, address), stored in localStorage
+  options.html/.js  settings page (blocked sites, pause, token, address)
   icons/icon.svg    toolbar icon
   content.js        snapshot with refs, synthetic click/type/key/hover/drag/wait, focus
   config.js         defaults only (NO token): the server writes the real one into the prepared copy, never into the repo
@@ -27,7 +30,7 @@ Message flow: the MCP client calls a tool, the server sends `{t:"req", id, metho
 
 ## Safety-critical design rules
 
-- Settings live in `localStorage` of the extension pages, not in `storage.local`: content scripts (and so `eval`) can use `storage.local` but only see the web page's `localStorage`. Do not move settings to `storage.local`.
+- Settings: on Firefox they live in `localStorage` of the extension pages, not in `storage.local` (content scripts and so `eval` can read `storage.local`). On Chromium they live in `chrome.storage.local` with `setAccessLevel(TRUSTED_CONTEXTS)`. `background.js` is shared by both and reads them through `loadSettings()`.
 - Every request passes `guard()` in `background.js`, and every tab description passes `brief()`. New tools that touch a tab must be added to `TAB_METHODS`, and new tools that list URLs need an entry in `redact`.
 - Never put a token in a file that is tracked by git.
 
@@ -43,15 +46,23 @@ Style: no emojis in code or output, keep results JSON-safe, return clear errors 
 
 ```sh
 cd server && npm install
-npm install --prefix /tmp/webext web-ext        # any location
-WEBEXT=/tmp/webext/node_modules/.bin/web-ext node test/e2e.mjs
+# Firefox
+npm install --prefix /tmp/webext web-ext
+BROWSER_KIND=firefox WEBEXT=/tmp/webext/node_modules/.bin/web-ext node test/e2e.mjs
+# Chromium (any OS)
+npm install --no-save playwright-core && npx playwright-core install chromium
+BROWSER_KIND=chromium node test/e2e.mjs
 ```
 
-The test starts a local test page, a throwaway headless Firefox profile via `web-ext`, and the real server on port 18787 with a copy of the extension configured for that port, so a running MCP session on 8787 is not affected. It cleans up its own processes and temp directories. Use `BROWSER_BIN=/path/to/browser` to choose another binary. The test sets `BROWSER_MCP_NO_COPY=1` so it never touches your real extension folder.
+The test starts a local test page, a throwaway browser profile, and the real server on port 18787 with a copy of the extension configured for that port, so a running MCP session on 8787 is not affected. It cleans up its own processes and temp directories. `BROWSER_BIN=/path/to/firefox` picks another Firefox binary; `PLAYWRIGHT_CORE` points at a specific playwright-core. The test sets `BROWSER_MCP_NO_COPY=1` so it never touches your real extension folders. On Chromium it also checks that `trusted_*` events arrive with `isTrusted=true`. CI (`.github/workflows/ci.yml`) runs Chromium on Linux, macOS and Windows and Firefox on Linux.
 
-Validate the plugin with `claude plugin validate .` and `claude plugin validate .claude-plugin/marketplace.json`. LibreWolf cannot be loaded by `web-ext` (debug port disabled), and the `trusted_*` tools are deliberately **not** in the automated test because they act on real desktop windows: test them by hand with a window of your own focused.
+Validate the plugin with `claude plugin validate .` and `claude plugin validate .claude-plugin/marketplace.json`. LibreWolf cannot be loaded by `web-ext` (debug port disabled), and the Firefox `trusted_*` tools (niri + wtype) are deliberately **not** in the automated test because they act on real desktop windows: test them by hand.
+
+## Publishing to addons.mozilla.org
+
+Not done yet. What is ready: the token and address are set on the extension's settings page (no generated `config.js` is required for users), the manifest declares `data_collection_permissions: none`, and the code is plain unminified JavaScript. What is still needed: your own AMO account, an add-on id you own (the current `browser-mcp@local` is for development), a privacy statement, and reviewer notes explaining that the add-on talks only to `127.0.0.1`.
 
 ## Notes
 
-- The extension is Manifest V2 because Firefox keeps persistent background pages there. A Chrome port would need MV3 (service worker, no persistent WebSocket without keepalive work).
+- Firefox stays on Manifest V2 because it keeps persistent background pages there; Chromium requires MV3, hence the second manifest and the keepalive (server ping every 20 s plus a 30 s alarm).
 - Ideas not done: OS-level mouse input (uinput/ydotool needs a root-owned device and a daemon, which was a deliberate non-goal), file upload through the native chooser, cross-origin iframes, a options page for the token.

@@ -2,10 +2,10 @@
 
 ## Requirements
 
-- Firefox (115 or newer; developed on 161) or LibreWolf, on the machine where your MCP client runs.
+- Firefox (115 or newer; developed on 161), LibreWolf, or a Chromium-based browser (Chrome, Edge, Brave, Opera, Vivaldi; version 116 or newer), on the machine where your MCP client runs. Linux, macOS and Windows.
 - Node.js and npm. Developed on Node 26; the MCP SDK needs 18 or newer.
 - An MCP client such as Claude Code.
-- Optional, for the `trusted_*` tools: Linux with Wayland, the [niri](https://github.com/YaLTeR/niri) compositor, and `wtype` (`sudo pacman -S wtype`, or your distribution's package).
+- Optional, for `trusted_*` on **Firefox**: Linux with Wayland, the [niri](https://github.com/YaLTeR/niri) compositor, and `wtype` (`sudo pacman -S wtype`, or your distribution's package).
 
 ## 1. Install the server
 
@@ -59,15 +59,33 @@ claude mcp add --scope user browser -- node /absolute/path/to/browser-mcp/server
 
 ## 2. Load the extension
 
-The server keeps a ready-to-load copy at **`~/.local/share/browser-mcp/extension`** (it is refreshed every time the server starts, so the path stays the same across plugin updates). Do this in every browser you want the agent to control:
+The server keeps two ready-to-load copies, refreshed every time it starts (so paths stay the same across plugin updates):
+
+| | Firefox, LibreWolf | Chrome, Edge, Brave, Opera, Vivaldi |
+|---|---|---|
+| Folder, Linux | `~/.local/share/browser-mcp/extension` | `~/.local/share/browser-mcp/extension-chromium` |
+| Folder, macOS | `~/Library/Application Support/browser-mcp/extension` | `~/Library/Application Support/browser-mcp/extension-chromium` |
+| Folder, Windows | `%LOCALAPPDATA%\browser-mcp\extension` | `%LOCALAPPDATA%\browser-mcp\extension-chromium` |
+
+(`$XDG_DATA_HOME` is honoured on Linux. Run `node server/init.mjs` to print the exact paths on your machine.)
+
+### Firefox and LibreWolf
 
 1. Open `about:debugging#/runtime/this-firefox`.
 2. Click **Load Temporary Add-on...**
-3. Choose `manifest.json` in that folder.
+3. Choose `manifest.json` in the `extension` folder.
 
-The extension shows no icon and no window. It connects to the local server whenever one is running. A temporary add-on is removed when the browser closes, so repeat this after each restart, or follow [Permanent install](#permanent-install-signing).
+A temporary add-on is removed when the browser closes, so repeat this after each restart, or follow [Permanent install](#permanent-install-signing). LibreWolf works the same way. The automated test (`web-ext run`) cannot load extensions into LibreWolf because LibreWolf turns off the remote debugging port; the manual method does not need it.
 
-LibreWolf works the same way. Note that the automated test (`web-ext run`) cannot load extensions into LibreWolf because LibreWolf turns off the remote debugging port; the manual method above does not need it.
+### Chrome, Edge, Brave, Opera, Vivaldi
+
+1. Open `chrome://extensions` (`edge://extensions`, `brave://extensions`, ...).
+2. Switch on **Developer mode**.
+3. Click **Load unpacked** and choose the `extension-chromium` folder.
+
+It stays installed across restarts; Chrome may show a "disable developer mode extensions" notice at startup. The first time you use a `trusted_*` tool, Chromium shows a "browser-mcp bridge started debugging this browser" bar; it disappears a few seconds after the last such call. That bar is Chromium's own safety feature and cannot be turned off from the extension.
+
+The extension is a service worker that Chromium may put to sleep. The server pings it and an alarm wakes it, so it reconnects within about 30 seconds after an idle period.
 
 ## 3. Restart your MCP client
 
@@ -131,6 +149,8 @@ Release Firefox and LibreWolf only keep signed extensions across restarts. Mozil
 
 Alternatives: Firefox Developer Edition, Nightly and ESR builds honour `xpinstall.signatures.required = false` in `about:config` and accept the unsigned add-on permanently. Whether LibreWolf honours that preference is untested. Signing was not tested end to end either.
 
-## Optional: real OS keyboard input (`trusted_*`)
+## Optional: real keyboard input on Firefox (`trusted_*`)
+
+Chromium needs nothing extra: it uses the debugger protocol. This section is for Firefox and LibreWolf on Linux.
 
 These tools need Linux, Wayland, niri and `wtype`. They briefly focus the browser window through niri, press real keys with `wtype`, then return focus to the window you were in. If you use niri's `focus-follows-mouse`, keep the pointer still during an action, otherwise focus may end up on the window under the pointer when it is handed back. See [SECURITY.md](../SECURITY.md) for what this means for safety.

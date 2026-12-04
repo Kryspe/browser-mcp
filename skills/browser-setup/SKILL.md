@@ -9,12 +9,10 @@ The plugin has two parts: the MCP server (started by Claude Code) and an extensi
 
 ## First-time setup
 
-1. The server creates everything on first start. The extension folder is
-   `${XDG_DATA_HOME:-$HOME/.local/share}/browser-mcp/extension` (run `echo` on that to show the user the real path).
-2. Tell the user to do this in each browser (Firefox and/or LibreWolf):
-   - open `about:debugging#/runtime/this-firefox`
-   - click **Load Temporary Add-on...**
-   - choose `manifest.json` inside the extension folder above
+1. The server creates everything on first start, in `browser-mcp/` under the data directory (Linux `${XDG_DATA_HOME:-$HOME/.local/share}`, macOS `~/Library/Application Support`, Windows `%LOCALAPPDATA%`). Folder `extension` is for Firefox-family browsers, `extension-chromium` for Chrome-family ones (`node server/init.mjs` prints both paths).
+2. Tell the user to do this in each browser:
+   - Firefox/LibreWolf: open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, choose `manifest.json` in `extension`.
+   - Chrome/Edge/Brave/Opera/Vivaldi: open `chrome://extensions` (or the browser's equivalent), enable **Developer mode**, click **Load unpacked**, choose the `extension-chromium` folder.
 3. Wait up to 10 seconds, then call `browsers`. Each browser should appear.
 
 Temporary add-ons disappear when the browser restarts, so this is needed again after each restart (a signed build avoids that: see the project's docs/SETUP.md, "Permanent install").

@@ -8,11 +8,18 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const extensionSource = path.join(here, "..", "extension");
 
-// Stable location outside the repo/plugin cache, so the path you load in the browser survives updates.
-export const defaultExtensionDir = () =>
-  path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "browser-mcp", "extension");
+const home = os.homedir();
+// Where the token and logs live: ~/.config/browser-mcp, or %APPDATA%\browser-mcp on Windows.
+export const configDir = () =>
+  process.platform === "win32" ? path.join(process.env.APPDATA || path.join(home, "AppData", "Roaming"), "browser-mcp") : path.join(home, ".config", "browser-mcp");
 
-export const configDir = () => path.join(os.homedir(), ".config", "browser-mcp");
+// Stable folders outside the repo/plugin cache, so the path you load in the browser survives updates.
+const dataRoot = () =>
+  process.platform === "win32" ? path.join(process.env.LOCALAPPDATA || path.join(home, "AppData", "Local"), "browser-mcp")
+  : process.platform === "darwin" ? path.join(home, "Library", "Application Support", "browser-mcp")
+  : path.join(process.env.XDG_DATA_HOME || path.join(home, ".local", "share"), "browser-mcp");
+export const defaultExtensionDir = () => path.join(dataRoot(), "extension"); // Firefox and forks
+export const defaultChromiumDir = () => path.join(dataRoot(), "extension-chromium"); // Chrome, Edge, Brave, Opera, Vivaldi
 
 export function ensureToken() {
   const dir = configDir();
@@ -32,10 +39,16 @@ function readBlocked() {
   }
 }
 
-// Copies the extension to dest and writes config.js (endpoint, token, blocked sites) there. Re-running is safe.
-export function installExtension({ dest, port, token }) {
+// Copies the extension for one browser family to dest and writes config.js (endpoint, token, blocked sites). Re-running is safe.
+export function installExtension({ dest, port, token, family = "firefox" }) {
   fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
   fs.cpSync(extensionSource, dest, { recursive: true, filter: (f) => path.basename(f) !== "config.js" });
+  const rm = (f) => fs.rmSync(path.join(dest, f), { force: true });
+  if (family === "chromium") {
+    fs.renameSync(path.join(dest, "manifest.chromium.json"), path.join(dest, "manifest.json"));
+  } else {
+    ["manifest.chromium.json", "service-worker.js", "cdp.js"].forEach(rm);
+  }
   fs.writeFileSync(path.join(dest, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token, blocked: readBlocked() })};\n`, { mode: 0o600 });
   return dest;
 }

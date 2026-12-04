@@ -44,7 +44,11 @@ All synthetic events have `isTrusted=false`.
 | `downloads` | `action` (list, start, cancel, open), `url`, `filename`, `id`, `limit` | |
 | `windows` | `action` (list, create, close, focus, state), `windowId`, `url`, `state` | `state`: normal, minimized, maximized, fullscreen |
 
-## Trusted input (Linux + niri + wtype)
+## Trusted input (isTrusted=true)
+
+**Chromium family (all operating systems):** events go through the Chrome debugger protocol, so no window focus is needed and mouse clicks at the element's position work. Chromium shows a debugging bar while attached (detached after 4 s idle). Keys reach the page only, not browser UI.
+
+**Firefox family (Linux + niri + wtype only):** real OS key events.
 
 Real OS key events, so pages see `isTrusted=true`. They focus the browser window, wait until the page reports focus, press the keys, check the result where possible, then give focus back. Calls are serialised. If anything cannot be confirmed, nothing is typed and an error explains why.
 
@@ -56,3 +60,10 @@ Real OS key events, so pages see `isTrusted=true`. They focus the browser window
 | `trusted_text` | `text` | Raw text into whatever has focus, including the address bar (after `trusted_key Control+l`) or a file chooser |
 
 Not covered: mouse movement or clicks at screen coordinates, so canvas widgets, pointer-only controls and real drag operations still do not work.
+
+## Differences between browser families
+
+- `eval` runs in the page's own context on Chromium (page variables are visible); on Firefox it runs in the extension's isolated content-script world (the DOM is shared, page JavaScript variables are not). If a page's content security policy blocks `eval` on Chromium, the call falls back to the debugger protocol.
+- `screenshot` `scale` is honoured on Firefox only.
+- `back`/`forward` work on pages you reached by clicking, even though Chromium's own back button skips entries without a user gesture.
+- There is deliberately no file-upload tool.

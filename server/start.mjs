@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 if (!fs.existsSync(path.join(here, "node_modules", "ws"))) {
   console.error("[browser-mcp] first start: installing dependencies, this takes a few seconds");
-  const r = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--silent"], { cwd: here, stdio: ["ignore", 2, 2] });
+  // npm is npm.cmd on Windows, which Node only runs through a shell
+  const r = spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["install", "--omit=dev", "--no-audit", "--no-fund", "--silent"], { cwd: here, stdio: ["ignore", 2, 2], shell: process.platform === "win32" });
   if (r.status !== 0) {
     console.error("[browser-mcp] npm install failed: is Node.js with npm installed?");
     process.exit(1);
