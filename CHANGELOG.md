@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.4
+
+- Docs: warn against loading the repository's `extension` folder (no token, silent failure).
+
 ## 0.5.3
 
 - Faster: after click/type/press the extension waits 200 ms for a navigation to start and then for the page to finish loading, instead of a fixed 400 ms. Cursor glide 0.3 s instead of 0.5 s.
