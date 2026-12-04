@@ -21,9 +21,9 @@ Restart Claude Code. The plugin registers the MCP server (named `browser`) and t
 ### Option B: manual (any MCP client)
 
 ```sh
-git clone https://github.com/Kryspe/browser-mcp.git
+git clone https://github.com/Kryspe/browser-mcp.git   # add --branch v0.7.0 to pin a release
 cd browser-mcp/server
-npm install
+npm ci
 node init.mjs
 ```
 
@@ -133,7 +133,7 @@ Default is 8787. To change it, set `BROWSER_MCP_PORT` for the server **and** re-
 
 ## Updating
 
-Plugin: update it from `/plugin`, then restart Claude Code. Manual install: `git pull` and `cd server && npm install`.
+Plugin: update it from `/plugin`, then restart Claude Code. Manual install: `git pull` and `cd server && npm ci`.
 
 In both cases the extension copy in `~/.local/share/browser-mcp/extension` is refreshed when the server next starts, but each browser keeps running the old code until you click **Reload** next to the extension in `about:debugging`. Server and extension changes are only picked up after a restart of the client **and** a reload of the extension.
 

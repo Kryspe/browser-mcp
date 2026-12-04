@@ -162,7 +162,7 @@
   function sendKey(el, spec) {
     const parts = spec.split("+");
     const key = parts.pop() || "+";
-    const mods = { ctrlKey: parts.includes("Control"), shiftKey: parts.includes("Shift"), altKey: parts.includes("Alt"), metaKey: parts.includes("Meta") };
+    const mods = { ctrlKey: parts.includes("Control") || parts.includes("Ctrl"), shiftKey: parts.includes("Shift"), altKey: parts.includes("Alt"), metaKey: parts.includes("Meta") };
     const init = Object.assign({ key, code: key.length === 1 ? "Key" + key.toUpperCase() : key, keyCode: KEYS[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, composed: true }, mods);
     el = el || document.activeElement || document.body;
     let notCanceled = el.dispatchEvent(new KeyboardEvent("keydown", init));

@@ -101,7 +101,7 @@ function getId() {
     const id = crypto.randomUUID();
     await B.storage.local.set({ id });
     return id;
-  })());
+  })().catch((e) => { idPromise = null; throw e; })); // do not cache a failure: the next reconnect tries again
 }
 
 async function resolveTab(tabId) {
@@ -154,9 +154,12 @@ const brief = (t) => (blockedHost(t.url || "") ? { id: t.id, title: "[blocked si
 // shortcut: a navigation that starts later than 200 ms after the action (delayed script) is reported with the old url.
 async function withState(tabId, result) {
   await sleep(200);
-  if ((await B.tabs.get(tabId)).status === "loading") await waitLoaded(tabId, 10000, true);
-  const t = await B.tabs.get(tabId);
-  return Object.assign({}, result, { tab: brief(t) });
+  const gone = { closed: true }; // the action itself may have closed the tab
+  const now = await B.tabs.get(tabId).catch(() => null);
+  if (!now) return Object.assign({}, result, { tab: gone });
+  if (now.status === "loading") await waitLoaded(tabId, 10000, true);
+  const t = await B.tabs.get(tabId).catch(() => null);
+  return Object.assign({}, result, { tab: t ? brief(t) : gone });
 }
 
 // Chromium: run in the page world (so page globals are directly visible). Strict page CSP forbids eval there: fall back to the debugger protocol.
