@@ -2,6 +2,8 @@
 
 Every tool also accepts `browser` (optional when only one browser is connected): the name (`firefox`, `librewolf`, case-insensitive substring) or the start of the `id` shown by `browsers`. Most tools accept `tabId`; if omitted they act on the active tab of the last focused window. Tab ids differ between browsers and change after a restart.
 
+Refusals: while the user has paused the agent every call fails with `paused by the user`. Calls that target a blocked site fail with `blocked: <domain> is on the user's blocked-sites list`; blocked tabs and entries appear as `[blocked]` or are omitted from lists. Do not retry or work around these: tell the user.
+
 Targets: element tools take one of `ref` (from `snapshot`, like `e12`), `selector` (CSS) or `text` (visible text, `click`/`hover`/`trusted_click` only), plus an optional `index` for the nth match.
 
 ## Reading and navigation

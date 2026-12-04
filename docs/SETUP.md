@@ -32,7 +32,7 @@ node init.mjs
 - creates `~/.config/browser-mcp/token` (random, mode 0600) if it does not exist;
 - copies the extension to `~/.local/share/browser-mcp/extension` (or `$XDG_DATA_HOME/browser-mcp/extension`) and writes `config.js` there (endpoint and the same token, mode 0600).
 
-Running it again keeps the token. `node init.mjs --in-place` writes `extension/config.js` inside the repository instead (for development; git-ignored). Never commit or share a `config.js`.
+Running it again keeps the token. Never commit or share a `config.js` that contains a token (the one in the repository holds none).
 
 Register the server with your MCP client:
 
@@ -87,6 +87,19 @@ Open the browser(s), restart your MCP client, and ask it to call the `browsers` 
 The extension retries every 1 to 10 seconds, so after starting the client wait up to 10 seconds. With more than one browser connected, every tool needs `browser: "firefox"` (name) or `browser: "<id prefix>"`. With one browser it is optional.
 
 Then try: "Open example.com, take a snapshot and tell me what is on the page."
+
+## Settings, blocked sites, pause and log
+
+Open the extension's settings page: `about:addons` -> browser-mcp bridge -> Preferences (or the `settings` address shown by the `browsers` tool).
+
+- **Blocked sites:** one domain per line (`mybank.com`; subdomains are included). Blocked sites cannot be read or acted on, and are hidden from `tabs`, `history`, `bookmarks`, `downloads` and `cookies` results. A tool call that targets one fails with a `blocked:` message. The checks run in the extension, so the agent cannot switch them off: every tool refuses to act on the extension's own pages (tested), and the settings are stored where page scripts and `eval` cannot see them.
+- **Permanent list for a temporary add-on:** settings made on the page are lost when a temporary add-on is removed at browser restart. To keep a list, put the domains in `~/.config/browser-mcp/blocked.txt` (one per line, `#` for comments). The server writes them into the extension folder at every start, so they apply after you load it again.
+- **Pause:** click the toolbar button (badge `||`) or tick "Pause the agent" in the settings. While paused, every request is refused.
+- **Working badge:** a red `AI` on the toolbar button while a request runs, so you can see that the agent is acting.
+- **Token and address:** only needed for builds without a baked-in token (for example a listing on addons.mozilla.org). Paste the contents of `~/.config/browser-mcp/token`. The address must be this machine.
+- **Action log:** `~/.config/browser-mcp/actions.log` (mode 0600, rotated at 1 MB to `actions.log.1`): one JSON line per tool call with time, browser, tool, site and, for failures, a short error. No page content, typed text, JavaScript or cookie values. Disable with `BROWSER_MCP_NO_LOG=1`, or move it with `BROWSER_MCP_LOG=/path`.
+
+Limits of the blocklist: it is checked per request against the tab's *current* address, so a page that redirects the agent onto a blocked site is caught on the next call (the result of the navigating call already shows `[blocked]`). It does not cover other programs, other browser profiles without the extension, or content shown inside an allowed page's iframes.
 
 ## Several browsers and names
 

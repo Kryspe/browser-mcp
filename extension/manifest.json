@@ -1,18 +1,58 @@
 {
   "manifest_version": 2,
   "name": "browser-mcp bridge",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Lets a local MCP server (Claude Code) read and drive this browser over a token-protected localhost WebSocket.",
   "browser_specific_settings": {
     "gecko": {
       "id": "browser-mcp@local",
       "strict_min_version": "115.0",
-      "data_collection_permissions": { "required": ["none"] }
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
     }
   },
-  "permissions": ["<all_urls>", "tabs", "storage", "cookies", "history", "bookmarks", "downloads", "downloads.open"],
-  "background": { "scripts": ["config.js", "background.js"], "persistent": true },
+  "permissions": [
+    "<all_urls>",
+    "tabs",
+    "storage",
+    "cookies",
+    "history",
+    "bookmarks",
+    "downloads",
+    "downloads.open"
+  ],
+  "background": {
+    "scripts": [
+      "config.js",
+      "background.js"
+    ],
+    "persistent": true
+  },
   "content_scripts": [
-    { "matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle", "all_frames": false }
-  ]
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "browser_action": {
+    "default_title": "browser-mcp",
+    "default_icon": "icons/icon.svg"
+  },
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }

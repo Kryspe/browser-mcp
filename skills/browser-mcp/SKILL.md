@@ -30,6 +30,10 @@ These tools act on the user's actual browser with their logged-in sessions. Be c
 - Avoid listing all tabs, history or bookmarks unless the task needs it: they contain private information. Ask for the narrowest thing (for example `history` with a query).
 - Do not paste secrets (tokens, cookie values, passwords) into your replies or into files.
 
+## Refusals
+
+If a call fails with `blocked:` (the user's blocked-sites list) or `paused by the user`, stop and tell the user. Never work around it: not through another tool, `eval`, a different tab or an alternative route to the same data. The user set these limits on purpose.
+
 ## Limits
 
 No access to `about:` pages, addons.mozilla.org, `view-source:`, the PDF viewer or cross-origin iframes. Top frame only. Details: the project's docs/TOOLS.md.

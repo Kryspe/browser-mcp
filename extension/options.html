@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>browser-mcp settings</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #111827; background: #fff; }
+    h1 { font-size: 1.3rem; }
+    label { display: block; font-weight: 600; margin-top: 1.2rem; }
+    p.hint { margin: .2rem 0 .4rem; color: #4b5563; font-size: .9rem; }
+    input[type=text], input[type=password], textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .4rem; border: 1px solid #6b7280; border-radius: 4px; }
+    textarea { min-height: 8rem; font-family: ui-monospace, monospace; }
+    button { margin-top: 1.2rem; font: inherit; padding: .45rem 1rem; border: 1px solid #1f2937; background: #1f2937; color: #fff; border-radius: 4px; cursor: pointer; }
+    #status { margin-left: .8rem; color: #166534; }
+    @media (prefers-color-scheme: dark) { body { background: #111827; color: #f3f4f6; } p.hint { color: #9ca3af; } input[type=text], input[type=password], textarea { background: #1f2937; color: #f3f4f6; border-color: #9ca3af; } button { background: #f3f4f6; color: #111827; border-color: #f3f4f6; } #status { color: #86efac; } }
+  </style>
+</head>
+<body>
+  <h1>browser-mcp settings</h1>
+
+  <label for="blocked">Blocked sites</label>
+  <p class="hint">One domain per line, for example <code>mybank.com</code>. The agent can neither read nor act on these sites (subdomains included), and they are hidden from tab, history, bookmark and cookie lists. It cannot change this list.</p>
+  <textarea id="blocked" spellcheck="false"></textarea>
+
+  <label><input type="checkbox" id="paused"> Pause the agent</label>
+  <p class="hint">Same as clicking the toolbar button: every request is refused until you resume.</p>
+
+  <label for="token">Token (optional)</label>
+  <p class="hint">Only needed if the extension was not installed with a built-in token (for example from addons.mozilla.org). Paste the contents of <code>~/.config/browser-mcp/token</code>. Stored only in this extension. Leave empty to keep the current one.</p>
+  <input type="password" id="token" autocomplete="off" placeholder="unchanged">
+
+  <label for="endpoint">Server address (optional)</label>
+  <p class="hint">Default <code>ws://127.0.0.1:8787</code>. Must point at your own machine.</p>
+  <input type="text" id="endpoint" placeholder="ws://127.0.0.1:8787">
+
+  <button id="save">Save</button><span id="status" role="status"></span>
+  <script src="options.js"></script>
+</body>
+</html>

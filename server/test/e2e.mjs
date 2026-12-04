@@ -14,20 +14,21 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = `<!doctype html><title>Test page</title><h1>Hello</h1><p>Some text here.</p>
 <input id="q" placeholder="search"><button id="b" onclick="document.getElementById('out').textContent='clicked'">Press me</button>
 <form onsubmit="event.preventDefault();document.getElementById('out').textContent='submitted:'+document.getElementById('f').value"><input id="f" name="f"></form>
-<div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><a href="/two">Second page</a>`;
-const srv = http.createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end(req.url === "/two" ? "<title>Two</title><h1>Page two</h1>" : PAGE); });
+<div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><a href="/two">Second page</a> <a href="http://localhost:PORT/two">Blocked link</a>`;
+const srv = http.createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end(req.url === "/two" ? "<title>Two</title><h1>Page two</h1>" : PAGE.replace("PORT", req.socket.localPort)); });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${srv.address().port}`;
 
 const PORT = 18787; // not the live bridge port, so a running Claude session is untouched
+const LOG = path.join(os.tmpdir(), `bmcp-log-${process.pid}.log`);
 const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-ext-"));
 fs.cpSync(path.join(here, "..", "..", "extension"), extCopy, { recursive: true });
 const token = fs.readFileSync(path.join(os.homedir(), ".config", "browser-mcp", "token"), "utf8").trim();
-fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token })};\n`);
+fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"] })};\n`);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
 const webext = spawn(process.env.WEBEXT, ["run", "-s", extCopy, `--firefox=${process.env.BROWSER_BIN || "/usr/bin/firefox"}`, `--firefox-profile=${profile}`, "--no-reload", "--no-input", "--arg=--headless"], { detached: true, stdio: "ignore" });
 const client = new Client({ name: "e2e", version: "0" });
-await client.connect(new StdioClientTransport({ command: "node", args: [path.join(here, "..", "index.mjs")], env: { ...process.env, BROWSER_MCP_PORT: String(PORT), BROWSER_MCP_NO_COPY: "1" } }));
+await client.connect(new StdioClientTransport({ command: "node", args: [path.join(here, "..", "index.mjs")], env: { ...process.env, BROWSER_MCP_PORT: String(PORT), BROWSER_MCP_NO_COPY: "1", BROWSER_MCP_LOG: LOG } }));
 
 const call = async (name, args = {}) => {
   const r = await client.callTool({ name, arguments: args });
@@ -84,6 +85,41 @@ try {
   assert.match((await call("windows")).text, /"id"/);
   assert.ok(!(await call("downloads")).err);
 
+  // blocked sites (localhost is blocked through config.js of the test copy)
+  assert.match((await call("browsers")).text, /"extension": "0\.3\.0"/, "extension version reported");
+  await call("navigate", { url: base });
+  const blk = await call("navigate", { url: base.replace("127.0.0.1", "localhost") });
+  assert.ok(blk.err && /blocked/.test(blk.text), "navigate to blocked host must fail: " + blk.text);
+  assert.ok((await call("open", { url: base.replace("127.0.0.1", "localhost") })).err, "open blocked");
+  const ckb = await call("cookies", { domain: "localhost" });
+  assert.ok(ckb.err && /blocked/.test(ckb.text), "cookies for blocked domain");
+  // reach a blocked site by clicking a link, then everything about that tab must be refused or redacted
+  const via = JSON.parse((await call("click", { text: "Blocked link" })).text);
+  assert.equal(via.tab.url, "[blocked]", "tab state after landing on a blocked site is redacted");
+  const snapB = await call("snapshot");
+  assert.ok(snapB.err && /blocked/.test(snapB.text), "snapshot of blocked tab refused: " + snapB.text);
+  assert.ok((await call("eval", { code: "document.title" })).err, "eval on blocked tab refused");
+  assert.ok(!(await call("tabs")).text.includes("localhost"), "tabs list must not reveal the blocked url");
+  await call("navigate", { url: base });
+
+  // the extension's own settings page must be untouchable
+  const settingsUrl = JSON.parse((await call("browsers")).text)[0].settings;
+  assert.match(settingsUrl, /^moz-extension:\/\/.+\/options\.html$/, "settings url reported");
+  const op = await call("open", { url: settingsUrl });
+  assert.ok(!op.err, "opening the settings page for the user is allowed: " + op.text);
+  const opId = JSON.parse(op.text).id;
+  for (const [tool, args] of [["snapshot", {}], ["eval", { code: "localStorage.getItem('bmcp_paused')" }], ["click", { selector: "#save" }], ["type", { selector: "#blocked", text: "x" }], ["screenshot", {}]]) {
+    const r = await call(tool, { ...args, tabId: opId });
+    assert.ok(r.err && /off limits/.test(r.text), `${tool} on the settings page must be refused: ${r.text}`);
+  }
+  await call("close", { tabId: opId });
+
+  // action log: sites and tools, never content
+  const log = fs.readFileSync(LOG, "utf8");
+  assert.match(log, /"method":"navigate"/); assert.match(log, /"host":"127\.0\.0\.1"/);
+  for (const secret of ["hello world", "secretvalue", "abc", "document.cookie"]) assert.ok(!log.includes(secret), "log leaks: " + secret);
+  assert.equal(fs.statSync(LOG).mode & 0o777, 0o600, "log mode");
+
   const shot = await call("screenshot");
   assert.ok(shot.image && shot.image.data.length > 1000, "screenshot");
   assert.match((await call("eval", { code: "1+1" })).text, /2/);
@@ -99,5 +135,6 @@ finally {
   srv.close();
   fs.rmSync(profile, { recursive: true, force: true }); // exact paths created above
   fs.rmSync(extCopy, { recursive: true, force: true });
+  fs.rmSync(LOG, { force: true }); fs.rmSync(LOG + ".1", { force: true });
   process.exit(failed ? 1 : 0);
 }

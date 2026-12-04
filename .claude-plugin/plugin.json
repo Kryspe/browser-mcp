@@ -1,10 +1,18 @@
 {
   "name": "browser-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Let Claude use your real, logged-in Firefox or LibreWolf: read pages, click, type, screenshots, tabs, cookies and more, through a local MCP server and a browser extension.",
-  "author": { "name": "Kryspe" },
+  "author": {
+    "name": "Kryspe"
+  },
   "homepage": "https://github.com/Kryspe/browser-mcp",
   "repository": "https://github.com/Kryspe/browser-mcp",
   "license": "MIT",
-  "keywords": ["mcp", "firefox", "librewolf", "browser", "automation"]
+  "keywords": [
+    "mcp",
+    "firefox",
+    "librewolf",
+    "browser",
+    "automation"
+  ]
 }
