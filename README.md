@@ -56,6 +56,14 @@ Load the extension as above, restart the client, call `browsers`. Do not use the
 
 Full instructions, other MCP clients, permanent installation and troubleshooting: [docs/SETUP.md](docs/SETUP.md) and [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
+## Safety controls
+
+- **Toolbar button:** shows a red `AI` badge while the agent is acting, and one click pauses it (`||`). Click again to resume.
+- **Blocked sites:** list domains (bank, mail, admin panels) that the agent can neither read nor act on, and that are hidden from tab, history, bookmark and cookie lists. Set them on the extension's settings page or in `~/.config/browser-mcp/blocked.txt`. The agent cannot change the list.
+- **Action log:** `~/.config/browser-mcp/actions.log` records time, browser, tool and site for every call, never page content, typed text, code or cookie values.
+
+Details in [docs/SETUP.md](docs/SETUP.md#settings-blocked-sites-pause-and-log) and [SECURITY.md](SECURITY.md).
+
 ## What the agent can do
 
 Page: `tabs open navigate go activate close snapshot click type press scroll hover drag wait screenshot eval`

@@ -1,13 +1,15 @@
 {
   "name": "browser-mcp",
-  "owner": { "name": "Kryspe" },
+  "owner": {
+    "name": "Kryspe"
+  },
   "description": "Browser control for Firefox and LibreWolf",
   "plugins": [
     {
       "name": "browser-mcp",
       "source": "./",
       "description": "Let Claude use your real, logged-in Firefox or LibreWolf: read pages, click, type, screenshots, tabs, cookies and more.",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "category": "browser-automation"
     }
   ]

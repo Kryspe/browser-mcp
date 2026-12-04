@@ -3,6 +3,60 @@
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/* ---------- settings, blocked sites, pause ----------
+   Settings live in this page's localStorage: page scripts and the eval tool run in the content-script world, where
+   localStorage is the web page's, so the agent cannot read or change them. Defaults come from config.js. */
+const stored = (k, d) => { try { const v = localStorage.getItem("bmcp_" + k); return v === null ? d : JSON.parse(v); } catch { return d; } };
+const normHost = (h) => String(h).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/:?#].*$/, "").replace(/^\*?\./, "");
+const setting = {
+  endpoint: () => stored("endpoint", "") || CONFIG.endpoint,
+  token: () => stored("token", "") || CONFIG.token,
+  paused: () => stored("paused", false),
+  blocked: () => [...(CONFIG.blocked || []), ...stored("blocked", [])].map(normHost).filter(Boolean),
+};
+// Returns the matching blocked entry for a URL or bare domain, or null. Only web hosts are matched.
+function blockedHost(u) {
+  let host;
+  try { host = new URL(/^[a-z]+:/i.test(u) ? u : "https://" + u).hostname.toLowerCase(); } catch { return null; }
+  return setting.blocked().find((b) => host === b || host.endsWith("." + b)) || null;
+}
+const dropBlocked = (arr, urlOf) => arr.filter((x) => !blockedHost(urlOf(x) || ""));
+
+let busy = 0;
+function paintBadge() {
+  const paused = setting.paused();
+  browser.browserAction.setBadgeText({ text: paused ? "||" : busy > 0 ? "AI" : "" });
+  browser.browserAction.setBadgeBackgroundColor({ color: paused ? "#4b5563" : "#b91c1c" });
+  browser.browserAction.setTitle({ title: paused ? "browser-mcp is paused: click to resume" : "browser-mcp: click to pause the agent" });
+}
+browser.browserAction.onClicked.addListener(() => { localStorage.setItem("bmcp_paused", JSON.stringify(!setting.paused())); paintBadge(); });
+paintBadge();
+
+// Methods that act on one tab: refused when that tab shows a blocked site. tabs/tabinfo/activate/close only get redacted output.
+const TAB_METHODS = new Set(["snapshot", "click", "type", "press", "scroll", "hover", "drag", "wait", "focus", "screenshot", "eval", "go"]);
+async function guard(method, p) {
+  if (setting.paused()) throw new Error("paused by the user (browser-mcp toolbar button): ask them to resume it");
+  const urls = [];
+  if (TAB_METHODS.has(method)) {
+    const t = await resolveTab(p.tabId);
+    // the settings page holds the blocklist and pause switch: never let the agent act on it
+    if ((t.url || "").startsWith(browser.runtime.getURL(""))) throw new Error("the extension's own pages are off limits to the agent");
+    urls.push(t.url);
+  }
+  if (p.url) urls.push(p.url);
+  if (method === "cookies" && p.domain) urls.push(p.domain);
+  for (const u of urls) {
+    const b = blockedHost(u);
+    if (b) throw new Error(`blocked: ${b} is on the user's blocked-sites list. Do not work around this; tell the user`);
+  }
+}
+const redact = {
+  history: (r) => (Array.isArray(r) ? dropBlocked(r, (x) => x.url) : r),
+  bookmarks: (r) => (Array.isArray(r) ? dropBlocked(r, (x) => x.url) : r),
+  downloads: (r) => (Array.isArray(r) ? dropBlocked(r, (x) => x.url) : r),
+  cookies: (r) => (r && r.cookies ? Object.assign(r, { cookies: dropBlocked(r.cookies, (x) => x.domain) }) : r),
+};
+
 async function getId() {
   const s = await browser.storage.local.get("id");
   if (s.id) return s.id;
@@ -43,7 +97,7 @@ async function ask(tabId, msg) {
   }
 }
 
-const brief = (t) => ({ id: t.id, title: t.title, url: t.url, active: t.active });
+const brief = (t) => (blockedHost(t.url || "") ? { id: t.id, title: "[blocked site]", url: "[blocked]", active: t.active } : { id: t.id, title: t.title, url: t.url, active: t.active });
 
 // After an action that may navigate, report where the tab ended up.
 async function withState(tabId, result) {
@@ -182,24 +236,34 @@ async function connect() {
   // LibreWolf reports itself as "Firefox"; tell it apart by its defaults: Global Privacy Control on, WebGL off (heuristic, see README).
   if (info.name === "Firefox" && navigator.globalPrivacyControl === true && !document.createElement("canvas").getContext("webgl")) info.name = "LibreWolf";
   let sock;
-  try { sock = new WebSocket(CONFIG.endpoint + "/?token=" + encodeURIComponent(CONFIG.token)); } catch { return; }
+  try { sock = new WebSocket(setting.endpoint() + "/?token=" + encodeURIComponent(setting.token())); } catch { return; }
   ws = sock;
   sock.onopen = () => {
     backoff = 1000;
-    sock.send(JSON.stringify({ t: "hello", id, name: info.name, ua: navigator.userAgent }));
+    sock.send(JSON.stringify({ t: "hello", id, name: info.name, ua: navigator.userAgent, version: browser.runtime.getManifest().version, options: browser.runtime.getURL("options.html") }));
   };
   sock.onmessage = async (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.t !== "req") return;
+    busy++; paintBadge();
     try {
       if (!H[m.method]) throw new Error("unknown method " + m.method);
-      sock.send(JSON.stringify({ t: "res", id: m.id, ok: true, result: await H[m.method](m.params || {}) }));
+      const params = m.params || {};
+      await guard(m.method, params);
+      const result = await H[m.method](params);
+      sock.send(JSON.stringify({ t: "res", id: m.id, ok: true, result: redact[m.method] ? redact[m.method](result) : result }));
     } catch (e) {
       sock.send(JSON.stringify({ t: "res", id: m.id, ok: false, error: { message: String(e.message || e) } }));
+    } finally {
+      setTimeout(() => { busy--; paintBadge(); }, 700); // keep the badge visible a moment after short actions
     }
   };
   sock.onclose = () => { ws = null; setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 10000); };
   sock.onerror = () => { try { sock.close(); } catch {} };
 }
+window.addEventListener("storage", (e) => {
+  if (e.key === "bmcp_token" || e.key === "bmcp_endpoint") { try { ws && ws.close(); } catch {} }
+  paintBadge();
+});
 connect();

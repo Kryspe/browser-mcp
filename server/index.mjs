@@ -8,7 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
-import { ensureToken, installExtension, defaultExtensionDir } from "./provision.mjs";
+import { ensureToken, installExtension, defaultExtensionDir, configDir } from "./provision.mjs";
 
 const PORT = Number(process.env.BROWSER_MCP_PORT) || 8787;
 const log = (...a) => console.error("[browser-mcp]", ...a);
@@ -72,7 +72,7 @@ wss.on("connection", (ws, req) => {
     if (m.t === "hello") {
       id = String(m.id);
       conns.get(id)?.ws.close(); // same browser reconnecting
-      conns.set(id, { id, ws, name: String(m.name || "unknown"), ua: String(m.ua || "") });
+      conns.set(id, { id, ws, name: String(m.name || "unknown"), ua: String(m.ua || ""), version: String(m.version || ""), options: String(m.options || "") });
       log("browser connected:", m.name);
       identify(id, req.socket.remotePort);
     } else if (m.t === "res") {
@@ -99,14 +99,34 @@ function pick(browser) {
   return list[0];
 }
 
-function call(browser, method, params = {}, timeoutMs = 45000) {
+// Local audit trail: time, browser, tool and (when known) the site, never page content, typed text, code or cookie values.
+const ACTION_LOG = process.env.BROWSER_MCP_LOG || path.join(configDir(), "actions.log");
+const hostOf = (u) => { try { return new URL(u).hostname || null; } catch { return null; } };
+function logAction(c, method, params, result, error) {
+  if (process.env.BROWSER_MCP_NO_LOG) return;
+  try {
+    const url = params.url || result?.tab?.url || result?.url || (typeof result === "string" && result.match(/^url: (\S+)/)?.[1]);
+    const entry = { t: new Date().toISOString(), browser: c.name, method, host: hostOf(url), error: error ? String(error.message).slice(0, 80) : undefined };
+    if (fs.existsSync(ACTION_LOG) && fs.statSync(ACTION_LOG).size > 1 << 20) fs.renameSync(ACTION_LOG, ACTION_LOG + ".1");
+    fs.appendFileSync(ACTION_LOG, JSON.stringify(entry) + "\n", { mode: 0o600 });
+  } catch { /* logging must never break a tool call */ }
+}
+
+async function call(browser, method, params = {}, timeoutMs = 45000) {
   const c = pick(browser);
   const id = ++seq;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`timeout after ${timeoutMs} ms: ${method}`)); }, timeoutMs);
-    pending.set(id, { resolve, reject, timer });
-    c.ws.send(JSON.stringify({ t: "req", id, method, params }));
-  });
+  try {
+    const result = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { pending.delete(id); reject(new Error(`timeout after ${timeoutMs} ms: ${method}`)); }, timeoutMs);
+      pending.set(id, { resolve, reject, timer });
+      c.ws.send(JSON.stringify({ t: "req", id, method, params }));
+    });
+    logAction(c, method, params, result);
+    return result;
+  } catch (e) {
+    logAction(c, method, params, null, e);
+    throw e;
+  }
 }
 
 /* ---------- MCP tools ---------- */
@@ -150,7 +170,7 @@ const def = (name, description, shape, method, extra = {}) =>
 mcp.registerTool(
   "browsers",
   { description: "List connected browsers." },
-  async () => reply([...conns.values()].map((c) => ({ name: c.name, id: c.id.slice(0, 8), ua: c.ua, pid: c.pid })).concat(bridgeError ? [{ error: bridgeError }] : []))
+  async () => reply([...conns.values()].map((c) => ({ name: c.name, id: c.id.slice(0, 8), pid: c.pid, extension: c.version, settings: c.options, ua: c.ua })).concat(bridgeError ? [{ error: bridgeError }] : []))
 );
 def("tabs", "List open tabs (id, title, url, active).", {});
 def("open", "Open a URL in a new tab (or the given tab). Waits for load.", { url: z.string(), tabId: tabId, newTab: z.boolean().optional().describe("default true") });
