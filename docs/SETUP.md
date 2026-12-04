@@ -119,6 +119,10 @@ Open the extension's settings page: `about:addons` -> browser-mcp bridge -> Pref
 
 Limits of the blocklist: it is checked per request against the tab's *current* address, so a page that redirects the agent onto a blocked site is caught on the next call (the result of the navigating call already shows `[blocked]`). It does not cover other programs, other browser profiles without the extension, or content shown inside an allowed page's iframes.
 
+### Show mode and quiet mode
+
+On the settings page, **Quiet mode** off (default) shows a cursor, a highlight ring and a label for every click, type, hover and drag, and the page scrolls to the target. On, nothing moves: clicks and typing are sent without scrolling or an overlay. The `scroll` tool still jumps to the new position for 0.3 s (so lazy-loaded content appears for the agent) and then back. Real-input tools (`trusted_*`) always scroll the target into view because a real click needs it on screen. You can also set `mode: "quiet"` in the `config.js` of your extension copy as the default.
+
 ## Several browsers and names
 
 The extension cannot tell Firefox from LibreWolf (both report "Firefox"). On Linux the server looks up the process that owns the connection (`ss` plus `/proc`) and names it correctly; that process id also lets the `trusted_*` tools find the right window. On macOS and Windows this lookup does not exist, so both browsers appear as "Firefox": use the `id` instead.

@@ -25,6 +25,9 @@
   <label><input type="checkbox" id="paused"> Pause the agent</label>
   <p class="hint">Same as clicking the toolbar button: every request is refused until you resume.</p>
 
+  <label><input type="checkbox" id="quiet"> Quiet mode</label>
+  <p class="hint">Off (default): you see the agent's cursor glide to each element it clicks or types into, with a short label. On: the page does not move under you; no cursor, no scrolling, you only see the result (pages it opens, text it types). Only you can change this, the agent cannot.</p>
+
   <label for="token">Token (optional)</label>
   <p class="hint">Only needed if the extension was not installed with a built-in token (for example from addons.mozilla.org). Paste the contents of <code>~/.config/browser-mcp/token</code>. Stored only in this extension. Leave empty to keep the current one.</p>
   <input type="password" id="token" autocomplete="off" placeholder="unchanged">

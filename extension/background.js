@@ -35,6 +35,7 @@ const setting = {
   endpoint: () => stored("endpoint", "") || CONFIG.endpoint,
   token: () => stored("token", "") || CONFIG.token,
   paused: () => stored("paused", false),
+  mode: () => (stored("mode", CONFIG.mode || "show") === "quiet" ? "quiet" : "show"), // set by the user on the options page only
   blocked: () => [...(CONFIG.blocked || []), ...stored("blocked", [])].map(normHost).filter(Boolean),
 };
 // Returns the matching blocked entry for a URL or bare domain, or null. Only web hosts are matched.
@@ -110,6 +111,7 @@ function waitLoaded(tabId, ms = 20000) {
 // Content script is declared in the manifest, but tabs open before install or discarded tabs lack it: inject and retry.
 // The content script answers {ok, result} or {ok:false, error} so that errors read the same in every browser.
 async function ask(tabId, msg) {
+  msg = Object.assign({ quiet: setting.mode() === "quiet" }, msg);
   const send = async () => {
     const r = await B.tabs.sendMessage(tabId, msg);
     if (!r) throw new Error("the page script did not answer (page still loading or navigated away): try again");
