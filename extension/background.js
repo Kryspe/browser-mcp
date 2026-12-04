@@ -99,12 +99,14 @@ async function resolveTab(tabId) {
   return t;
 }
 
-function waitLoaded(tabId, ms = 20000) {
+// checkNow: also accept a tab that is already complete. Not for navigations we start ourselves (the old page still says "complete").
+function waitLoaded(tabId, ms = 20000, checkNow = false) {
   return new Promise((resolve) => {
     const done = () => { B.tabs.onUpdated.removeListener(on); clearTimeout(timer); resolve(); };
     const on = (id, info) => { if (id === tabId && info.status === "complete") done(); };
     const timer = setTimeout(done, ms);
     B.tabs.onUpdated.addListener(on);
+    if (checkNow) B.tabs.get(tabId).then((t) => t.status === "complete" && done(), done);
   });
 }
 
@@ -136,8 +138,11 @@ async function ask(tabId, msg) {
 const brief = (t) => (blockedHost(t.url || "") ? { id: t.id, title: "[blocked site]", url: "[blocked]", active: t.active } : { id: t.id, title: t.title, url: t.url, active: t.active });
 
 // After an action that may navigate, report where the tab ended up.
+// Waits only as long as a navigation needs: 200 ms for one to start, then until the page has loaded (max 10 s).
+// shortcut: a navigation that starts later than 200 ms after the action (delayed script) is reported with the old url.
 async function withState(tabId, result) {
-  await sleep(400);
+  await sleep(200);
+  if ((await B.tabs.get(tabId)).status === "loading") await waitLoaded(tabId, 10000, true);
   const t = await B.tabs.get(tabId);
   return Object.assign({}, result, { tab: brief(t) });
 }
@@ -163,9 +168,8 @@ async function evalChromium(tabId, code) {
 const H = {
   // Current state of a tab once it has finished loading (max 3 s), so results do not show the page from before a click.
   async tabinfo({ tabId }) {
-    let t = await B.tabs.get(tabId);
-    for (let i = 0; i < 10 && t.status !== "complete"; i++) { await sleep(300); t = await B.tabs.get(tabId); }
-    return brief(t);
+    await waitLoaded(tabId, 3000, true);
+    return brief(await B.tabs.get(tabId));
   },
   async tabs() {
     return (await B.tabs.query({})).map((t) => Object.assign(brief(t), { window: t.windowId }));
@@ -189,14 +193,13 @@ const H = {
       catch (e) {
         if (FIREFOX) throw e;
         await B.scripting.executeScript({ target: { tabId: t.id }, world: "MAIN", func: (n) => history.go(n), args: [d] });
-        await new Promise((r) => setTimeout(r, 300));
       }
     };
     if (action === "back") await step(-1);
     else if (action === "forward") await step(1);
     else await B.tabs.reload(t.id);
-    await waitLoaded(t.id);
-    return brief(await B.tabs.get(t.id));
+    // The load event may already have fired, or never fires (same-document history step): decide from the tab state, do not wait for an event.
+    return withState(t.id, {}).then((r) => r.tab);
   },
   async activate({ tabId }) {
     return brief(await B.tabs.update(tabId, { active: true }));
@@ -332,8 +335,9 @@ async function connect() {
       if (!H[m.method]) throw new Error("unknown method " + m.method);
       const params = m.params || {};
       await guard(m.method, params);
+      const t0 = Date.now();
       const result = await H[m.method](params);
-      sock.send(JSON.stringify({ t: "res", id: m.id, ok: true, result: redact[m.method] ? redact[m.method](result) : result }));
+      sock.send(JSON.stringify({ t: "res", id: m.id, ok: true, ms: Date.now() - t0, result: redact[m.method] ? redact[m.method](result) : result }));
     } catch (e) {
       sock.send(JSON.stringify({ t: "res", id: m.id, ok: false, error: { message: String(e.message || e) } }));
     } finally {

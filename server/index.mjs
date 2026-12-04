@@ -85,6 +85,7 @@ wss.on("connection", (ws, req) => {
       if (!p) return;
       clearTimeout(p.timer);
       pending.delete(m.id);
+      p.meta.ms = m.ms;
       m.ok ? p.resolve(m.result) : p.reject(new Error(m.error?.message || "extension error"));
     }
   });
@@ -107,11 +108,11 @@ function pick(browser) {
 // Local audit trail: time, browser, tool and (when known) the site, never page content, typed text, code or cookie values.
 const ACTION_LOG = process.env.BROWSER_MCP_LOG || path.join(configDir(), "actions.log");
 const hostOf = (u) => { try { return new URL(u).hostname || null; } catch { return null; } };
-function logAction(c, method, params, result, error) {
+function logAction(c, method, params, result, error, timing) {
   if (process.env.BROWSER_MCP_NO_LOG) return;
   try {
     const url = params.url || result?.tab?.url || result?.url || (typeof result === "string" && result.match(/^url: (\S+)/)?.[1]);
-    const entry = { t: new Date().toISOString(), browser: c.name, method, host: hostOf(url), error: error ? String(error.message).slice(0, 80) : undefined };
+    const entry = { t: new Date().toISOString(), browser: c.name, method, host: hostOf(url), error: error ? String(error.message).slice(0, 80) : undefined, ...timing }; // ms = whole call, extMs = time inside the extension
     if (fs.existsSync(ACTION_LOG) && fs.statSync(ACTION_LOG).size > 1 << 20) fs.renameSync(ACTION_LOG, ACTION_LOG + ".1");
     fs.appendFileSync(ACTION_LOG, JSON.stringify(entry) + "\n", { mode: 0o600 });
   } catch { /* logging must never break a tool call */ }
@@ -120,16 +121,18 @@ function logAction(c, method, params, result, error) {
 async function call(browser, method, params = {}, timeoutMs = 45000) {
   const c = pick(browser);
   const id = ++seq;
+  const meta = {}, t0 = Date.now();
+  const timing = () => ({ ms: Date.now() - t0, extMs: meta.ms });
   try {
     const result = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new Error(`timeout after ${timeoutMs} ms: ${method}`)); }, timeoutMs);
-      pending.set(id, { resolve, reject, timer });
+      pending.set(id, { resolve, reject, timer, meta });
       c.ws.send(JSON.stringify({ t: "req", id, method, params }));
     });
-    logAction(c, method, params, result);
+    logAction(c, method, params, result, null, timing());
     return result;
   } catch (e) {
-    logAction(c, method, params, null, e);
+    logAction(c, method, params, null, e, timing());
     throw e;
   }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.3
+
+- Faster: after click/type/press the extension waits 200 ms for a navigation to start and then for the page to finish loading, instead of a fixed 400 ms. Cursor glide 0.3 s instead of 0.5 s.
+- Fixed: `go back/forward` on Chromium took 20 s (it waited for a load event that had already happened). Now about 0.2 s.
+- Action log records `ms` and `extMs` per call. Measured: the server adds about 1 ms, so it stays in Node.
+
 ## 0.5.2
 
 - The cursor label now reads "Claudie: click" etc.
