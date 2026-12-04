@@ -15,7 +15,7 @@ extension/
   config.js         defaults only (NO token): the server writes the real one into the prepared copy, never into the repo
 server/
   index.mjs         MCP server (stdio) + WebSocket bridge + trusted_* (niri, wtype)
-  start.mjs         plugin entry point: npm install on first start, then index.mjs
+  start.mjs         plugin entry point: npm ci --ignore-scripts on first start, then index.mjs
   provision.mjs     token + ready-to-load extension copy (used by index.mjs and init.mjs)
   init.mjs          manual first-run setup (prints the extension path)
   (action log)      written by index.mjs to ~/.config/browser-mcp/actions.log
@@ -45,7 +45,8 @@ Style: no emojis in code or output, keep results JSON-safe, return clear errors 
 ## Running the tests
 
 ```sh
-cd server && npm install
+cd server && npm ci
+npm test   # no browser: URL guard unit tests and the handshake/protocol tests against a fake extension
 # Firefox
 npm install --prefix /tmp/webext web-ext
 BROWSER_KIND=firefox WEBEXT=/tmp/webext/node_modules/.bin/web-ext node test/e2e.mjs
@@ -55,6 +56,8 @@ BROWSER_KIND=chromium node test/e2e.mjs
 ```
 
 The test starts a local test page, a throwaway browser profile, and the real server on port 18787 with a copy of the extension configured for that port, so a running MCP session on 8787 is not affected. It cleans up its own processes and temp directories. `BROWSER_BIN=/path/to/firefox` picks another Firefox binary; `PLAYWRIGHT_CORE` points at a specific playwright-core. The test sets `BROWSER_MCP_NO_COPY=1` so it never touches your real extension folders. On Chromium it also checks that `trusted_*` events arrive with `isTrusted=true`. CI (`.github/workflows/ci.yml`) runs Chromium on Linux, macOS and Windows and Firefox on Linux.
+
+`npm test` starts the real server on port 18789 with a throwaway home directory (temp `HOME`, `APPDATA`, `XDG_DATA_HOME`), so it never touches your token, logs or prepared extension folders. Run new protocol or URL-guard behaviour through it; `extension/urlguard.js` is deliberately free of browser APIs so the tests can load it directly.
 
 Validate the plugin with `claude plugin validate .` and `claude plugin validate .claude-plugin/marketplace.json`. LibreWolf cannot be loaded by `web-ext` (debug port disabled), and the Firefox `trusted_*` tools (niri + wtype) are deliberately **not** in the automated test because they act on real desktop windows: test them by hand.
 

@@ -30,21 +30,19 @@ function saveSetting(k, v) {
   else B.storage.local.set({ ["bmcp_" + k]: v });
 }
 const stored = (k, d) => (k in CACHE ? CACHE[k] : d);
-const normHost = (h) => String(h).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/:?#].*$/, "").replace(/^\*?\./, "");
 const setting = {
   endpoint: () => stored("endpoint", "") || CONFIG.endpoint,
   token: () => stored("token", "") || CONFIG.token,
   paused: () => stored("paused", false),
-  allowReload: () => stored("allowReload", CONFIG.allowReload || false), // set by the user on the options page only
+  // The next three are set by the user on the options page. config.js only supplies defaults (the tests use that).
+  allowReload: () => stored("allowReload", CONFIG.allowReload || false),
+  cookieValues: () => stored("cookieValues", CONFIG.cookieValues || false),
+  evalEnabled: () => stored("evalEnabled", true),
   mode: () => (stored("mode", CONFIG.mode || "show") === "quiet" ? "quiet" : "show"), // set by the user on the options page only
   blocked: () => [...(CONFIG.blocked || []), ...stored("blocked", [])].map(normHost).filter(Boolean),
 };
-// Returns the matching blocked entry for a URL or bare domain, or null. Only web hosts are matched.
-function blockedHost(u) {
-  let host;
-  try { host = new URL(/^[a-z]+:/i.test(u) ? u : "https://" + u).hostname.toLowerCase(); } catch { return null; }
-  return setting.blocked().find((b) => host === b || host.endsWith("." + b)) || null;
-}
+// Returns the matching blocked entry for a URL or bare domain, or null (helpers in urlguard.js).
+const blockedHost = (u) => matchBlocked(setting.blocked(), u);
 const dropBlocked = (arr, urlOf) => arr.filter((x) => !blockedHost(urlOf(x) || ""));
 
 let busy = 0;
@@ -59,16 +57,29 @@ function paintBadge() {
 
 // Methods that act on one tab: refused when that tab shows a blocked site. tabs/tabinfo/activate/close only get redacted output.
 const TAB_METHODS = new Set(["snapshot", "click", "type", "press", "scroll", "hover", "drag", "wait", "focus", "screenshot", "eval", "go", "trusted"]);
+// These return page content: if the tab landed on a blocked site while they ran, the result is thrown away.
+const READ_METHODS = new Set(["snapshot", "eval", "screenshot", "wait"]);
+// Actions that load or store a URL: only absolute http(s) URLs (the extension's own settings page may be opened for the user).
+const needsWebUrl = (method, p) =>
+  method === "open" || method === "navigate" ||
+  (method === "windows" && p.action === "create") || (method === "downloads" && p.action === "start") ||
+  (method === "bookmarks" && p.action === "add") || (method === "cookies" && (p.action === "set" || p.action === "remove"));
 async function guard(method, p) {
   if (setting.paused()) throw new Error("paused by the user (browser-mcp toolbar button): ask them to resume it");
+  if (method === "eval" && !setting.evalEnabled()) throw new Error("eval is turned off on the extension's settings page");
+  if (method === "cookies" && p.includeValues && !setting.cookieValues()) throw new Error("cookie values are hidden: the user must tick \"Allow cookie values\" on the extension's settings page");
   const urls = [];
   if (TAB_METHODS.has(method)) {
     const t = await resolveTab(p.tabId);
     // the settings page holds the blocklist and pause switch: never let the agent act on it
     if ((t.url || "").startsWith(B.runtime.getURL(""))) throw new Error("the extension's own pages are off limits to the agent");
     urls.push(t.url);
+    p.tabId = t.id; // act on exactly the tab that was checked, even if the user switches tabs meanwhile
   }
-  if (p.url) urls.push(p.url);
+  if (p.url) {
+    if (needsWebUrl(method, p) && !webUrl(p.url) && p.url !== B.runtime.getURL("options.html")) throw new Error("only full http(s) URLs are allowed here, for example https://example.com (no file:, javascript:, data:, about: or scheme-less text)");
+    urls.push(p.url);
+  }
   if (method === "cookies" && p.domain) urls.push(p.domain);
   for (const u of urls) {
     const b = blockedHost(u);
@@ -270,13 +281,13 @@ const H = {
   },
   async downloads({ action = "list", url, filename, id, limit = 20 }) {
     if (action === "start") { const d = await B.downloads.download({ url, filename, saveAs: false }); return { id: d }; }
-    if (action === "cancel") { await B.downloads.cancel(id); return { cancelled: id }; }
-    if (action === "open") { await B.downloads.open(id); return { opened: id }; }
+    if (action === "cancel") { if (!id) throw new Error("cancel needs id"); await B.downloads.cancel(id); return { cancelled: id }; }
     const r = await B.downloads.search({ orderBy: ["-startTime"], limit });
     return r.map((d) => ({ id: d.id, filename: d.filename, url: d.url, state: d.state, bytes: d.bytesReceived, total: d.totalBytes }));
   },
   async windows({ action = "list", windowId, url, state }) {
     if (action === "create") { const w = await B.windows.create({ url }); return { id: w.id }; }
+    if (action !== "list" && action !== "create" && !windowId) throw new Error(action + " needs windowId (see windows list)");
     if (action === "close") { await B.windows.remove(windowId); return { closed: windowId }; }
     if (action === "focus") { await B.windows.update(windowId, { focused: true }); return { focused: windowId }; }
     if (action === "state") { await B.windows.update(windowId, { state }); return { windowId, state }; }
@@ -319,41 +330,75 @@ async function identity() {
   return { name, family: "chromium" };
 }
 
+/* Handshake: the token never goes over the wire. Both sides prove they know it with an HMAC over two fresh nonces, so an impostor that
+   grabbed the port first learns nothing, and the extension ignores every request until the server has proved itself. */
+const bytes = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (x) => x.toString(16).padStart(2, "0")).join("");
+async function hmac(token, label, cn, sn) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(token), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(`${label}|${cn}|${sn}`));
+  return Array.from(new Uint8Array(sig), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+function sameText(a, b) { // no early exit
+  a = String(a); b = String(b);
+  let d = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+
 let connecting = false; // start(), onInstalled and the alarm can all call connect() at once
 async function connect() {
   if (connecting || (ws && ws.readyState <= WebSocket.OPEN)) return;
   if (!connect.ready) return; // settings not loaded yet
+  const token = setting.token();
+  if (!token) { console.warn("browser-mcp: no token in this copy of the extension. Load the prepared folder (see the README), not the repository's extension/ folder."); return; }
   connecting = true;
   let id, who, sock;
+  const cn = bytes(16);
   try {
     id = await getId();
     who = await identity();
-    try { sock = new WebSocket(setting.endpoint() + "/?token=" + encodeURIComponent(setting.token())); } catch { return; }
+    try { sock = new WebSocket(setting.endpoint()); } catch { return; }
     ws = sock;
   } finally { connecting = false; }
+  let serverOk = false;
+  const reply = (obj) => { if (sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(obj)); };
   sock.onopen = () => {
     backoff = 1000;
-    sock.send(JSON.stringify({ t: "hello", id, name: who.name, family: who.family, ua: navigator.userAgent, version: B.runtime.getManifest().version, options: B.runtime.getURL("options.html") }));
+    reply({ t: "hello", cn, id, name: who.name, family: who.family, ua: navigator.userAgent, version: B.runtime.getManifest().version, options: B.runtime.getURL("options.html") });
   };
   sock.onmessage = async (ev) => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
-    if (m.t !== "req") return; // "ping" from the server only keeps a Chromium service worker alive
+    if (!m || typeof m !== "object") return;
+    if (m.t === "auth") {
+      if (serverOk || typeof m.sn !== "string") return;
+      if (!sameText(await hmac(token, "server", cn, m.sn), m.proof)) { console.warn("browser-mcp: the server on this port did not prove it knows the token; disconnected"); sock.close(); return; }
+      serverOk = true;
+      reply({ t: "auth", proof: await hmac(token, "client", cn, m.sn) });
+      return;
+    }
+    if (!serverOk || m.t !== "req") return; // "ping" from the server only keeps a Chromium service worker alive
     busy++; paintBadge();
     try {
-      if (!H[m.method]) throw new Error("unknown method " + m.method);
+      if (!Object.hasOwn(H, m.method)) throw new Error("unknown method " + m.method);
       const params = m.params || {};
       await guard(m.method, params);
       const t0 = Date.now();
       const result = await H[m.method](params);
-      sock.send(JSON.stringify({ t: "res", id: m.id, ok: true, ms: Date.now() - t0, result: redact[m.method] ? redact[m.method](result) : result }));
+      if (READ_METHODS.has(m.method)) {
+        const now = await B.tabs.get(params.tabId).catch(() => null);
+        if (now && blockedHost(now.url || "")) throw new Error("blocked: the tab moved to a blocked site while this ran, so the result was discarded");
+      }
+      reply({ t: "res", id: m.id, ok: true, ms: Date.now() - t0, result: redact[m.method] ? redact[m.method](result) : result });
     } catch (e) {
-      sock.send(JSON.stringify({ t: "res", id: m.id, ok: false, error: { message: String(e.message || e) } }));
+      reply({ t: "res", id: m.id, ok: false, error: { message: String(e.message || e) } });
     } finally {
       setTimeout(() => { busy--; paintBadge(); }, 700); // keep the badge visible a moment after short actions
     }
   };
-  sock.onclose = () => { ws = null; setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 10000); };
+  // Only the socket that is current may clear state and schedule the retry: an old socket closing must not kill a newer one.
+  sock.onclose = () => { if (ws === sock) { ws = null; setTimeout(connect, backoff); backoff = Math.min(backoff * 2, 10000); } };
   sock.onerror = () => { try { sock.close(); } catch {} };
 }
 // Settings changed on the options page: reload, reconnect if the address or token changed, repaint the badge.
@@ -363,7 +408,7 @@ async function onSettingsChanged(key) {
   paintBadge();
 }
 if (FIREFOX) window.addEventListener("storage", (e) => onSettingsChanged(e.key));
-else B.storage.onChanged.addListener((changes, area) => { if (area === "local") onSettingsChanged(Object.keys(changes).find((k) => k.startsWith("bmcp_"))); });
+else B.storage.onChanged.addListener((changes, area) => { const k = Object.keys(changes).find((x) => x.startsWith("bmcp_")); if (area === "local" && k) onSettingsChanged(k); }); // the stored id is not a setting
 
 // Entry point for both families; the Chromium service worker also calls it from alarms (see service-worker.js).
 async function start() {

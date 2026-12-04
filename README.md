@@ -26,7 +26,7 @@ MCP client --stdio-- server/index.mjs --ws://127.0.0.1:8787-- extension (in your
 |---|---|
 | Server on Linux, macOS, Windows | CI runs the full end-to-end test on all three (Chromium) and on Linux (Firefox) |
 | MCP clients | Built and tested with Claude Code. Any client that speaks MCP over stdio should work, see [docs/CLIENTS.md](docs/CLIENTS.md) (configs there are untested) |
-| Node.js | CI uses Node 22. The MCP SDK needs 18 or newer |
+| Node.js | 20 or newer (CI tests 20 and 22) |
 | Mozilla add-on listing | Not published. Planned for later, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#publishing-to-addonsmozillaorg) |
 
 ## Quick start
@@ -68,8 +68,8 @@ Full instructions, other MCP clients, permanent installation and troubleshooting
 - **Show or quiet mode:** by default you see the agent work: a purple cursor glides to each element it clicks or types into, with a ring and a short label ("click", "typing"). Tick **Quiet mode** on the extension's settings page and the page no longer moves under you: no cursor, no scrolling, you only see the results (pages it opens, text it types). Only you can change it, the agent cannot.
 - **Toolbar button:** shows a red `AI` badge while the agent is acting, and one click pauses it (`||`). Click again to resume.
 - **Blocked sites:** list domains (bank, mail, admin panels) that the agent can neither read nor act on, and that are hidden from tab, history, bookmark and cookie lists. Set them on the extension's settings page or in `~/.config/browser-mcp/blocked.txt`. The agent cannot change the list.
-- **Reload on request:** the agent can restart the extension itself after an update (Firefox only), but only if you tick "Allow the agent to reload the extension" on the settings page. Off by default; you can also enable it by creating an empty file `~/.config/browser-mcp/allow-reload` (read when the extension copy is prepared). See [SECURITY.md](SECURITY.md).
-- **Action log:** `~/.config/browser-mcp/actions.log` records time, browser, tool, site and how long the call took for every call, never page content, typed text, code or cookie values.
+- **Reload on request:** the agent can restart the extension itself after an update (Firefox only), but only if you tick "Allow the agent to reload the extension" on the settings page. Off by default, and only you can turn it on. See [SECURITY.md](SECURITY.md).
+- **Action log:** `~/.config/browser-mcp/actions.log` records time, browser, tool, site and how long the call took for every call, never page content, typed text, code or cookie values. The site is the host name only, and the file is deleted after 30 days without use.
 
 Details in [docs/SETUP.md](docs/SETUP.md#settings-blocked-sites-pause-and-log) and [SECURITY.md](SECURITY.md).
 

@@ -1,6 +1,6 @@
 # Using other MCP clients
 
-browser-mcp is a standard MCP server over stdio: `node /path/to/browser-mcp/server/index.mjs`. Run `node server/init.mjs` once (and `npm install` in `server/`), load the extension (see [SETUP.md](SETUP.md)), then register the server in your client.
+browser-mcp is a standard MCP server over stdio: `node /path/to/browser-mcp/server/index.mjs`. Run `node server/init.mjs` once (and `npm ci` in `server/`), load the extension (see [SETUP.md](SETUP.md)), then register the server in your client.
 
 **Only Claude Code has been tested.** The snippets below follow each client's documented format but are untested here; check your client's documentation if one does not work. Use absolute paths.
 
