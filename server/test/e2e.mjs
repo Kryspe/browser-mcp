@@ -28,7 +28,7 @@ const LOG = path.join(os.tmpdir(), `bmcp-log-${process.pid}.log`);
 const extCopy = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-ext-"));
 const { token } = ensureToken();
 installExtension({ dest: extCopy, port: PORT, token, family: KIND });
-fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"], mode: MODE, allowReload: !!process.env.BMCP_RELOAD, cookieValues: true })};\n`);
+fs.writeFileSync(path.join(extCopy, "config.js"), `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${PORT}`, token, blocked: ["localhost"], mode: MODE, allowReload: !!process.env.BMCP_RELOAD, cookieValues: MODE === "show" })};\n`);
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "bmcp-profile-"));
 let webext = null, pwContext = null;
 if (KIND === "chromium") {
@@ -88,7 +88,9 @@ try {
   await call("eval", { code: "document.cookie = 'bmcp=secretvalue; path=/'" });
   const ck = (await call("cookies", { url: base })).text;
   assert.match(ck, /bmcp/); assert.ok(!ck.includes("secretvalue"), "cookie value must be hidden by default");
-  assert.match((await call("cookies", { url: base, includeValues: true })).text, /secretvalue/);
+  const cv = await call("cookies", { url: base, includeValues: true });
+  if (MODE === "show") assert.match(cv.text, /secretvalue/); // the show run has the option on, the quiet run has it off (the default)
+  else assert.ok(cv.err && /Allow cookie values/.test(cv.text) && !cv.text.includes("secretvalue"), "cookie values refused by default: " + cv.text);
   assert.match((await call("cookies", { action: "remove", url: base, name: "bmcp" })).text, /bmcp/);
   assert.ok(!(await call("history", { query: "127.0.0.1" })).err);
   await call("bookmarks", { action: "add", title: "bmcp-test", url: base });

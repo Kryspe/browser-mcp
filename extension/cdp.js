@@ -3,24 +3,35 @@
    Works the same on Windows, macOS and Linux and needs no OS tools. Browser UI (address bar, menus) is out of reach. */
 "use strict";
 
-const attached = new Map(); // tabId -> idle timer
+const attached = new Map(); // tabId -> { ready: attach promise, busy: calls in flight, timer: idle detach }
 
 async function cdp(tabId, method, params) {
   const target = { tabId };
-  if (!attached.has(tabId)) {
-    try {
-      await B.debugger.attach(target, "1.3");
-    } catch (e) {
-      throw new Error(/already attached/i.test(e.message) ? "another debugger (for example DevTools) is attached to this tab: close it and retry" : "cannot attach the debugger to this page: " + e.message);
-    }
-    attached.set(tabId, null);
-    await B.debugger.sendCommand(target, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {}); // page counts as focused even if the window is not
+  let a = attached.get(tabId);
+  if (!a) { // the entry exists before the attach finishes, so two calls at once do not both attach
+    a = { busy: 0, timer: null, ready: null };
+    a.ready = (async () => {
+      try {
+        await B.debugger.attach(target, "1.3");
+      } catch (e) {
+        throw new Error(/already attached/i.test(e.message) ? "another debugger (for example DevTools) is attached to this tab: close it and retry" : "cannot attach the debugger to this page: " + e.message);
+      }
+      await B.debugger.sendCommand(target, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {}); // page counts as focused even if the window is not
+    })();
+    attached.set(tabId, a);
+    a.ready.catch(() => { if (attached.get(tabId) === a) attached.delete(tabId); });
   }
-  clearTimeout(attached.get(tabId));
-  attached.set(tabId, setTimeout(() => { attached.delete(tabId); B.debugger.detach({ tabId }).catch(() => {}); }, 4000));
-  return B.debugger.sendCommand(target, method, params);
+  await a.ready;
+  a.busy++;
+  clearTimeout(a.timer);
+  try {
+    return await B.debugger.sendCommand(target, method, params);
+  } finally {
+    // the idle timer starts only when no call is running, so a slow evaluation is never detached mid-flight
+    if (--a.busy === 0) a.timer = setTimeout(() => { if (attached.get(tabId) === a) attached.delete(tabId); B.debugger.detach({ tabId }).catch(() => {}); }, 4000);
+  }
 }
-B.debugger.onDetach.addListener((src) => { clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId); });
+B.debugger.onDetach.addListener((src) => { clearTimeout(attached.get(src.tabId)?.timer); attached.delete(src.tabId); });
 
 async function cdpEval(tabId, code) {
   const r = await cdp(tabId, "Runtime.evaluate", { expression: code, awaitPromise: true, returnByValue: true });

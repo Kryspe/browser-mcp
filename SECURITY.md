@@ -1,6 +1,6 @@
 # Security
 
-browser-mcp gives an AI agent the same reach into your browser as you have: logged-in sessions, mail, banking, everything. Read this before installing. The project is **not audited by a third party** (version 0.7.0 went through an internal multi-agent review; its findings are fixed or listed below).
+browser-mcp gives an AI agent the same reach into your browser as you have: logged-in sessions, mail, banking, everything. Read this before installing. The project is **not audited by a third party** (version 0.7.0 went through an internal multi-agent review: the security findings are fixed or listed under "Known gaps").
 
 ## The most important limit
 
@@ -30,7 +30,7 @@ browser-mcp gives an AI agent the same reach into your browser as you have: logg
 - **`eval`.** It runs arbitrary JavaScript in the page with access to its DOM and non-HttpOnly cookies and storage. It is as powerful as the browser's own console. A script on an allowed page can also send requests (with your cookies) to a site on the blocked list; the list only governs which pages the agent may use, not what a script it runs contacts. If that matters, turn `eval` off on the settings page.
 - **`trusted_*` on your desktop (Firefox, Linux).** They press real keys in a real window and briefly move focus. `trusted_key` and `trusted_text` can reach the address bar and native dialogs on purpose (Control+L, then text), so an agent can type a `file:` or `about:` address there even though `open` refuses it. Anything you type at the same moment goes to the same place, and with niri's `focus-follows-mouse` focus can end up on another window when it is handed back. They need no root and no daemon, but they are still input injection. Chromium input goes through the debugger protocol and cannot leave the page.
 - **Extension permissions.** The extension requests `<all_urls>`, `tabs`, `storage`, `cookies`, `history`, `bookmarks` and `downloads` (plus `scripting`, `alarms` and `debugger` on Chromium). They are needed by the tools of the same name; they are not optional permissions yet, so the browser grants them at install. Review `extension/manifest.json`; it is short.
-- **First start of the Claude Code plugin.** It runs `npm ci --ignore-scripts` from the lockfile in the plugin folder. The marketplace entry follows the default branch of this repository: if you want a fixed version, install from a release tag.
+- **First start of the Claude Code plugin.** It runs `npm ci --ignore-scripts` from the lockfile in the plugin folder. The marketplace entry follows the default branch of this repository, so an update is whatever `main` contains. If you want a fixed version, use the manual install from a release tag (`git clone --branch v0.7.0 ...`, see docs/SETUP.md).
 
 ## Recommendations
 
@@ -58,3 +58,9 @@ Please use GitHub's private vulnerability reporting on this repository (Security
 - `niri`, `wtype` and `ss` are found through `PATH`, not by absolute path. A planted binary in a writable `PATH` folder would run, but that already means a compromised account.
 - The extension folder is not integrity-checked at start.
 - No confirmation prompt for sensitive tools; your MCP client's approval prompts are the only one.
+- `osWindowFor` picks the window with `includes` on the page-controlled title, and falls back to the app name when the browser's process id is unknown (Linux, Firefox trusted input).
+- The server reads the token once at start: after rotating it, restart the MCP client (open sockets keep working until they reconnect).
+- Two servers on different ports share one prepared extension folder; the last one to start wins.
+- Chromium: if the service worker restarts while the debugger is attached, the next attach can be reported as "another debugger" until it detaches.
+- Not tested: whether `eval` in Firefox can read the extension's own `config.js` (it is not a web-accessible resource), the Firefox `trusted_*` key deny-list (needs niri), the `eval` switch, and the protocol tests on Windows and macOS (CI covers the browser e2e there, not `npm test`).
+- Robustness gaps from the same review, left for later: snapshots skip `display: contents` wrappers and iframes, a navigation without a load event waits 20 s, and the overlay may be blocked by pages with strict Trusted Types.
