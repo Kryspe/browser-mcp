@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Optional signed, self-updating Firefox extension: `node server/sign.mjs` (Mozilla unlisted signing, token-free build, `updates.json`), `update_url` in the Firefox manifest, docs/SIGNING.md.
+
 ## 0.7.0
 
 Security release after an internal multi-agent review (threat model, protocol, OS boundary, privacy and supply chain, robustness). **Protocol change: reload the extension in every browser after updating** (an old extension cannot talk to this server).

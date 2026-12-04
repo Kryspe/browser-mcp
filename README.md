@@ -45,6 +45,8 @@ Then load the extension in each browser you want to control:
 - **Firefox / LibreWolf:** open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, choose `manifest.json` in the `extension` folder.
 - **Chrome / Edge / Brave / Opera / Vivaldi:** open `chrome://extensions` (or `edge://extensions`), switch on **Developer mode**, click **Load unpacked**, choose the `extension-chromium` folder.
 
+> Want it to survive browser restarts and update itself? See [docs/SIGNING.md](docs/SIGNING.md) (signed add-on, optional).
+
 > **Load the prepared copy, not the repo folder.** The `extension` folder inside this repository has no token on purpose, so a browser that loads it cannot connect (it shows no error). Always load the folder the server prepares for you (`~/.local/share/browser-mcp/extension` on Linux, see below for macOS and Windows); `node server/init.mjs` prints the exact path.
 
 Both folders are prepared for you in `~/.local/share/browser-mcp/` (Linux), `~/Library/Application Support/browser-mcp/` (macOS) or `%LOCALAPPDATA%\browser-mcp\` (Windows). Then ask Claude to call `browsers`; each connected browser is listed (allow up to 10 seconds).

@@ -43,7 +43,7 @@ function readBlocked() {
 }
 
 // Copies the extension for one browser family to dest and writes config.js (endpoint, token, blocked sites). Re-running is safe.
-export function installExtension({ dest, port, token, family = "firefox" }) {
+export function installExtension({ dest, port, token, family = "firefox", blocked = readBlocked() }) {
   fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
   fs.cpSync(extensionSource, dest, { recursive: true, filter: (f) => path.basename(f) !== "config.js" });
   const rm = (f) => fs.rmSync(path.join(dest, f), { force: true });
@@ -54,7 +54,7 @@ export function installExtension({ dest, port, token, family = "firefox" }) {
   }
   // allowReload, cookie values and eval are the user's switches on the options page; nothing here turns them on.
   const cfg = path.join(dest, "config.js");
-  fs.writeFileSync(cfg, `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token, blocked: readBlocked() })};\n`, { mode: 0o600 });
+  fs.writeFileSync(cfg, `const CONFIG = ${JSON.stringify({ endpoint: `ws://127.0.0.1:${port}`, token, blocked })};\n`, { mode: 0o600 });
   try { fs.chmodSync(cfg, 0o600); fs.chmodSync(dest, 0o700); } catch { /* not supported here */ }
   return dest;
 }
