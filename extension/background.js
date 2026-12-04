@@ -80,12 +80,15 @@ const redact = {
   cookies: (r) => (r && r.cookies ? Object.assign(r, { cookies: dropBlocked(r.cookies, (x) => x.domain) }) : r),
 };
 
-async function getId() {
-  const s = await B.storage.local.get("id");
-  if (s.id) return s.id;
-  const id = crypto.randomUUID();
-  await B.storage.local.set({ id });
-  return id;
+let idPromise; // memoised: concurrent first calls must not each invent a different id
+function getId() {
+  return (idPromise ||= (async () => {
+    const s = await B.storage.local.get("id");
+    if (s.id) return s.id;
+    const id = crypto.randomUUID();
+    await B.storage.local.set({ id });
+    return id;
+  })());
 }
 
 async function resolveTab(tabId) {
@@ -302,14 +305,18 @@ async function identity() {
   return { name, family: "chromium" };
 }
 
+let connecting = false; // start(), onInstalled and the alarm can all call connect() at once
 async function connect() {
-  if (ws && ws.readyState <= WebSocket.OPEN) return;
+  if (connecting || (ws && ws.readyState <= WebSocket.OPEN)) return;
   if (!connect.ready) return; // settings not loaded yet
-  const id = await getId();
-  const who = await identity();
-  let sock;
-  try { sock = new WebSocket(setting.endpoint() + "/?token=" + encodeURIComponent(setting.token())); } catch { return; }
-  ws = sock;
+  connecting = true;
+  let id, who, sock;
+  try {
+    id = await getId();
+    who = await identity();
+    try { sock = new WebSocket(setting.endpoint() + "/?token=" + encodeURIComponent(setting.token())); } catch { return; }
+    ws = sock;
+  } finally { connecting = false; }
   sock.onopen = () => {
     backoff = 1000;
     sock.send(JSON.stringify({ t: "hello", id, name: who.name, family: who.family, ua: navigator.userAgent, version: B.runtime.getManifest().version, options: B.runtime.getURL("options.html") }));
