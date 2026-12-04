@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- The cursor label now reads "Claudie: click" etc.
+
 ## 0.5.1
 
 - Docs and package descriptions now cover all supported browsers; quiet mode documented in tools, troubleshooting and the skill.
