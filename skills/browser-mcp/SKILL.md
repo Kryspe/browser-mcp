@@ -37,3 +37,5 @@ If a call fails with `blocked:` (the user's blocked-sites list) or `paused by th
 ## Limits
 
 No access to `about:` pages, addons.mozilla.org, `view-source:`, the PDF viewer or cross-origin iframes. Top frame only. Details: the project's docs/TOOLS.md.
+
+The user may have Quiet mode on (no cursor, no scrolling, only results) or off (visible cursor and label); you cannot change it, and should not scroll just to look: `snapshot` reads the whole page.

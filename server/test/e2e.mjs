@@ -96,7 +96,7 @@ try {
   assert.ok(!(await call("downloads")).err);
 
   // blocked sites (localhost is blocked through config.js of the test copy)
-  assert.match((await call("browsers")).text, /"extension": "0\.5\.0"/, "extension version reported");
+  assert.match((await call("browsers")).text, /"extension": "0\.5\.1"/, "extension version reported");
   await call("navigate", { url: base });
   const blk = await call("navigate", { url: base.replace("127.0.0.1", "localhost") });
   assert.ok(blk.err && /blocked/.test(blk.text), "navigate to blocked host must fail: " + blk.text);

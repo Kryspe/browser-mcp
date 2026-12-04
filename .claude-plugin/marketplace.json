@@ -8,8 +8,8 @@
     {
       "name": "browser-mcp",
       "source": "./",
-      "description": "Let Claude use your real, logged-in Firefox or LibreWolf: read pages, click, type, screenshots, tabs, cookies and more.",
-      "version": "0.5.0",
+      "description": "Let Claude use your real, logged-in browser (Firefox, LibreWolf, Chrome, Edge, Brave): read pages, click, type, screenshots, tabs, cookies and more.",
+      "version": "0.5.1",
       "category": "browser-automation"
     }
   ]

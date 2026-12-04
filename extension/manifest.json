@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "browser-mcp bridge",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Lets a local MCP server (Claude Code) read and drive this browser over a token-protected localhost WebSocket.",
   "browser_specific_settings": {
     "gecko": {
