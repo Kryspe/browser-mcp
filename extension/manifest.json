@@ -5,7 +5,7 @@
   "description": "Lets a local MCP server (Claude Code) read and drive this browser over a token-protected localhost WebSocket.",
   "browser_specific_settings": {
     "gecko": {
-      "id": "browser-mcp@local",
+      "id": "browser-mcp-bridge@kryspe.github.io",
       "strict_min_version": "115.0",
       "data_collection_permissions": {
         "required": [

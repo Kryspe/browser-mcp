@@ -63,7 +63,7 @@ Validate the plugin with `claude plugin validate .` and `claude plugin validate 
 
 ## Publishing to addons.mozilla.org
 
-Not done yet. What is ready: the token and address are set on the extension's settings page (no generated `config.js` is required for users), the manifest declares `data_collection_permissions: none`, and the code is plain unminified JavaScript. What is still needed: your own AMO account, an add-on id you own (the current `browser-mcp@local` is for development), a privacy statement, and reviewer notes explaining that the add-on talks only to `127.0.0.1`.
+Unlisted signing is done (see docs/SIGNING.md); a public listing is not. What is ready: the token and address are set on the extension's settings page (no generated `config.js` is required for users), the manifest declares `data_collection_permissions: none`, and the code is plain unminified JavaScript. What is still needed: your own AMO account, an add-on id you own (the current `browser-mcp@local` is for development), a privacy statement, and reviewer notes explaining that the add-on talks only to `127.0.0.1`.
 
 ## Notes
 
