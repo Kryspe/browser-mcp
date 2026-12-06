@@ -271,7 +271,82 @@
     };
   }
 
+  // Bridge to page-hook.js (page world): synchronous request and answer as JSON strings in events. null when the hook is not in this page
+  // (a tab that was already open when the extension was installed or updated: reload it).
+  let slot = null;
+  document.addEventListener("bmcp-res", (e) => { try { slot = JSON.parse(e.detail); } catch { slot = null; } });
+  const hook = (q, args = {}) => { slot = null; document.dispatchEvent(new CustomEvent("bmcp-req", { detail: JSON.stringify({ q, ...args }) })); return slot; };
+
+  function consoleLogs(p) {
+    const logs = hook("logs", { limit: p.limit, level: p.level, clear: p.clear });
+    if (!logs) throw new Error("the console recorder is not active in this page: reload the tab (it only records pages loaded after the extension started)");
+    return logs.map((l) => ({ time: new Date(l.t).toISOString().slice(11, 23), level: l.level, text: l.text }));
+  }
+
+  function pageText(p) {
+    const max = p.maxChars || 20000;
+    const t = ((document.body || document.documentElement).innerText || "").replace(/\n{3,}/g, "\n\n").trim();
+    return `url: ${location.href}\ntitle: ${document.title}\n\n` + t.slice(0, max) + (t.length > max ? "\n[truncated: raise maxChars]" : "");
+  }
+
+  // Form helpers locate by ref or selector only: `value` and `text` mean something else here.
+  const field = (p) => {
+    if (!(p.ref || p.selector)) throw new Error("give ref or selector");
+    return resolve(p);
+  };
+
+  async function selectOption(p) {
+    const el = field(p);
+    if (!(el instanceof HTMLSelectElement)) throw new Error("target is not a <select>");
+    const want = String(p.value).trim().toLowerCase();
+    const opts = [...el.options];
+    const hit = opts.find((o) => o.value.toLowerCase() === want) || opts.find((o) => o.text.trim().toLowerCase() === want);
+    if (!hit) throw new Error(`no option "${p.value}"; options: ` + opts.slice(0, 20).map((o) => `${clean(o.text, 40)} (${o.value})`).join(", "));
+    await pointAt(p, el, "select");
+    el.focus({ preventScroll: true });
+    el.value = hit.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    if (el.value !== hit.value) throw new Error("the page reset the selection");
+    return { selected: clean(hit.text, 60), value: hit.value };
+  }
+
+  async function setChecked(p) {
+    const el = field(p), want = p.checked !== false && p.checked !== "false";
+    const isInput = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
+    const state = () => (isInput ? el.checked : el.getAttribute("aria-checked") === "true");
+    if (!isInput && !["checkbox", "switch", "radio"].includes(el.getAttribute("role"))) throw new Error("target is not a checkbox, radio or switch");
+    if (state() !== want) {
+      if (isInput && el.type === "radio" && !want) throw new Error("a radio button cannot be unchecked: select another one in the group");
+      await click({ ...p, op: "click" });
+    }
+    if (state() !== want) throw new Error("clicked, but the page did not " + (want ? "check" : "uncheck") + " it");
+    return { checked: want, element: describe(el, p.ref || "-") };
+  }
+
+  // Fills several fields in one call. A failing field does not stop the rest; failures are listed with their position.
+  async function fillForm(p) {
+    if (!Array.isArray(p.fields) || !p.fields.length) throw new Error("fields must be a non-empty list of { ref or selector, value }");
+    const done = [], failed = [];
+    for (const [i, f] of p.fields.entries()) {
+      try {
+        const q = { quiet: p.quiet, ref: f.ref, selector: f.selector, index: f.index };
+        const el = field(q);
+        if (el instanceof HTMLSelectElement) await selectOption({ ...q, value: f.value });
+        else if (el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio")) await setChecked({ ...q, checked: f.value });
+        else await type({ ...q, op: "type", text: String(f.value) });
+        done.push(i);
+      } catch (e) { failed.push({ index: i, target: f.ref || f.selector, error: e.message }); }
+    }
+    return { filled: done.length, failed };
+  }
+
   const OPS = {
+    console: consoleLogs,
+    page_text: pageText,
+    select_option: selectOption,
+    set_checked: setChecked,
+    fill_form: fillForm,
     hover,
     drag,
     wait: waitFor,
@@ -283,10 +358,19 @@
     press: (p) => ({ pressed: p.key, defaultPrevented: !sendKey(p.ref || p.selector ? resolve(p) : null, p.key) }),
   };
 
+  // Tell the agent which dialogs were answered on its behalf (a confirm("Delete?") that got Cancel changes what happened).
+  function withDialogs(r) {
+    const d = hook("dialogs");
+    if (!d || !d.length) return r;
+    const notes = d.map((x) => `${x.kind}(${JSON.stringify(x.message)}) was answered ${x.answer} automatically`);
+    return typeof r === "string" ? r + "\n[dialog] " + notes.join("\n[dialog] ") : r && typeof r === "object" ? { ...r, dialogs: notes } : r;
+  }
+
   // Reply through sendResponse so this works in Firefox and Chromium (Chrome cannot answer with a returned promise).
   (globalThis.browser || globalThis.chrome).runtime.onMessage.addListener((m, _sender, send) => {
     if (!m || !OPS[m.op]) return false;
-    Promise.resolve().then(() => OPS[m.op](m)).then((r) => send({ ok: true, result: r }), (e) => send({ ok: false, error: e.message }));
+    hook("lease", { until: Date.now() + 30000 }); // from here on, dialogs the page opens are answered, not shown
+    Promise.resolve().then(() => OPS[m.op](m)).then((r) => send({ ok: true, result: withDialogs(r) }), (e) => send({ ok: false, error: e.message }));
     return true;
   });
 })();
