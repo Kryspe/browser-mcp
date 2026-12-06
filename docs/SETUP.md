@@ -21,7 +21,7 @@ Restart Claude Code. The plugin registers the MCP server (named `browser`) and t
 ### Option B: manual (any MCP client)
 
 ```sh
-git clone https://github.com/Kryspe/browser-mcp.git   # add --branch v0.7.0 to pin a release
+git clone https://github.com/Kryspe/browser-mcp.git   # add --branch v0.8.0 to pin a release
 cd browser-mcp/server
 npm ci
 node init.mjs
