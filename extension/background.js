@@ -339,12 +339,16 @@ if (B.webRequest) {
   B.webRequest.onBeforeRequest.addListener((d) => {
     if (d.tabId < 0) return; // not a tab: includes this extension's own socket
     let u; try { u = new URL(d.url); } catch { return; }
-    const e = { t: Date.now(), method: d.method, url: u.origin + u.pathname, type: d.type, status: null };
+    // path only: matrix parameters (;jsessionid=...) and long token-like segments (reset links, OAuth codes) are masked
+    const path = u.pathname.replace(/;[^/]*/g, "").replace(/[A-Za-z0-9_-]{24,}/g, ":token");
+    const e = { t: Date.now(), method: d.method, url: u.origin + path, type: d.type, status: null };
+    if (d.type === "main_frame") NET.set(d.tabId, []); // a new page starts a new log, so one site's requests never show under another
     const list = NET.get(d.tabId) || NET.set(d.tabId, []).get(d.tabId);
     list.push(e); if (list.length > 300) list.shift();
     netOpen.set(d.requestId, e);
     if (netOpen.size > 1000) netOpen.delete(netOpen.keys().next().value);
   }, filter);
+  B.webRequest.onBeforeRedirect.addListener((d) => finish(d, (e) => { e.status = d.statusCode; }), filter); // the next hop is a new entry
   B.webRequest.onCompleted.addListener((d) => finish(d, (e) => { e.status = d.statusCode; if (d.fromCache) e.cached = true; }), filter);
   B.webRequest.onErrorOccurred.addListener((d) => finish(d, (e) => { e.error = d.error; }), filter);
   B.tabs.onRemoved.addListener((id) => NET.delete(id));

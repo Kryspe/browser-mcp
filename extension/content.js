@@ -273,14 +273,24 @@
 
   // Bridge to page-hook.js (page world): synchronous request and answer as JSON strings in events. null when the hook is not in this page
   // (a tab that was already open when the extension was installed or updated: reload it).
-  let slot = null;
-  document.addEventListener("bmcp-res", (e) => { try { slot = JSON.parse(e.detail); } catch { slot = null; } });
-  const hook = (q, args = {}) => { slot = null; document.dispatchEvent(new CustomEvent("bmcp-req", { detail: JSON.stringify({ q, ...args }) })); return slot; };
+  // The hook's own listener was registered first, so its answer arrives first. Only that first answer, and only while a request is
+  // open, is taken: a page that listens for the request and answers again, or fires stray answers, is ignored.
+  let slot, waiting = false;
+  document.addEventListener("bmcp-res", (e) => { if (!waiting || slot !== undefined) return; try { slot = JSON.parse(e.detail); } catch { slot = null; } });
+  const hook = (q, args = {}) => {
+    slot = undefined; waiting = true;
+    try { document.dispatchEvent(new CustomEvent("bmcp-req", { detail: JSON.stringify({ q, ...args }) })); } finally { waiting = false; }
+    return slot === undefined ? null : slot;
+  };
+  // A page can replace the hook and send anything, so everything it returns is checked and capped here.
+  const LEVELS = new Set(["log", "info", "warn", "error", "debug", "uncaught", "unhandledrejection", "csp"]);
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
 
   function consoleLogs(p) {
     const logs = hook("logs", { limit: p.limit, level: p.level, clear: p.clear });
     if (!logs) throw new Error("the console recorder is not active in this page: reload the tab (it only records pages loaded after the extension started)");
-    return logs.map((l) => ({ time: new Date(l.t).toISOString().slice(11, 23), level: l.level, text: l.text }));
+    if (!Array.isArray(logs)) return [];
+    return logs.slice(-200).filter((l) => l && LEVELS.has(l.level) && Number.isFinite(l.t)).map((l) => ({ time: new Date(l.t).toISOString().slice(11, 23), level: l.level, text: str(l.text, 1000) }));
   }
 
   function pageText(p) {
@@ -298,10 +308,16 @@
   async function selectOption(p) {
     const el = field(p);
     if (!(el instanceof HTMLSelectElement)) throw new Error("target is not a <select>");
+    if (el.multiple) throw new Error("<select multiple> is not supported: use eval, or click the options");
     const want = String(p.value).trim().toLowerCase();
     const opts = [...el.options];
-    const hit = opts.find((o) => o.value.toLowerCase() === want) || opts.find((o) => o.text.trim().toLowerCase() === want);
-    if (!hit) throw new Error(`no option "${p.value}"; options: ` + opts.slice(0, 20).map((o) => `${clean(o.text, 40)} (${o.value})`).join(", "));
+    const list = () => opts.slice(0, 20).map((o) => `${clean(o.text, 40)} (${o.value})`).join(", ");
+    let hits = opts.filter((o) => o.value.toLowerCase() === want);
+    if (!hits.length) hits = opts.filter((o) => o.text.trim().toLowerCase() === want);
+    if (!hits.length) throw new Error(`no option "${p.value}"; options: ` + list());
+    if (hits.length > 1) throw new Error(`"${p.value}" matches ${hits.length} options: use the exact value; options: ` + list());
+    const hit = hits[0];
+    if (hit.disabled) throw new Error(`option "${clean(hit.text, 40)}" is disabled`);
     await pointAt(p, el, "select");
     el.focus({ preventScroll: true });
     el.value = hit.value;
@@ -312,7 +328,9 @@
   }
 
   async function setChecked(p) {
-    const el = field(p), want = p.checked !== false && p.checked !== "false";
+    const el = field(p);
+    if (![undefined, true, false, "true", "false"].includes(p.checked)) throw new Error('checked must be true or false, not ' + JSON.stringify(p.checked));
+    const want = p.checked === undefined || p.checked === true || p.checked === "true";
     const isInput = el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
     const state = () => (isInput ? el.checked : el.getAttribute("aria-checked") === "true");
     if (!isInput && !["checkbox", "switch", "radio"].includes(el.getAttribute("role"))) throw new Error("target is not a checkbox, radio or switch");
@@ -338,6 +356,7 @@
         done.push(i);
       } catch (e) { failed.push({ index: i, target: f.ref || f.selector, error: e.message }); }
     }
+    if (!done.length) throw new Error("no field could be filled: " + failed.map((f) => `#${f.index} ${f.error}`).join("; "));
     return { filled: done.length, failed };
   }
 
@@ -359,18 +378,26 @@
   };
 
   // Tell the agent which dialogs were answered on its behalf (a confirm("Delete?") that got Cancel changes what happened).
-  function withDialogs(r) {
+  function dialogNotes() {
     const d = hook("dialogs");
-    if (!d || !d.length) return r;
-    const notes = d.map((x) => `${x.kind}(${JSON.stringify(x.message)}) was answered ${x.answer} automatically`);
-    return typeof r === "string" ? r + "\n[dialog] " + notes.join("\n[dialog] ") : r && typeof r === "object" ? { ...r, dialogs: notes } : r;
+    if (!Array.isArray(d)) return [];
+    return d.slice(0, 20).filter((x) => x && ["alert", "confirm", "prompt"].includes(x.kind)).map((x) => `${x.kind}(${JSON.stringify(str(x.message, 300))}) was answered ${x.answer === "OK" ? "OK" : "Cancel"} automatically`);
+  }
+  function withDialogs(r) {
+    const notes = dialogNotes();
+    if (!notes.length) return r;
+    if (typeof r === "string") return r + "\n[dialog] " + notes.join("\n[dialog] ");
+    return r && typeof r === "object" && !Array.isArray(r) ? { ...r, dialogs: notes } : { result: r, dialogs: notes };
   }
 
   // Reply through sendResponse so this works in Firefox and Chromium (Chrome cannot answer with a returned promise).
   (globalThis.browser || globalThis.chrome).runtime.onMessage.addListener((m, _sender, send) => {
     if (!m || !OPS[m.op]) return false;
     hook("lease", { until: Date.now() + 30000 }); // from here on, dialogs the page opens are answered, not shown
-    Promise.resolve().then(() => OPS[m.op](m)).then((r) => send({ ok: true, result: withDialogs(r) }), (e) => send({ ok: false, error: e.message }));
+    Promise.resolve().then(() => OPS[m.op](m)).then(
+      (r) => send({ ok: true, result: withDialogs(r) }),
+      (e) => send({ ok: false, error: e.message + dialogNotes().map((n) => "\n[dialog] " + n).join("") })
+    ).catch((e) => send({ ok: false, error: "internal error: " + (e && e.message) })); // never leave the caller waiting
     return true;
   });
 })();

@@ -15,7 +15,7 @@
       if (typeof v === "string") return v.slice(0, 500);
       if (v instanceof Error) return (v.name + ": " + v.message).slice(0, 500);
       if (typeof v === "function") return "[function " + (v.name || "anonymous") + "]";
-      if (v && typeof v === "object") return JSON.stringify(v).slice(0, 500);
+      if (v && typeof v === "object") return (Array.isArray(v) ? v.length : Object.keys(v).length) > 50 ? "[large " + (Array.isArray(v) ? "Array(" + v.length + ")" : "Object") + "]" : JSON.stringify(v).slice(0, 500); // big objects are not serialised on every log call
       return String(v).slice(0, 500);
     } catch { return "[unprintable]"; }
   };
@@ -28,7 +28,7 @@
       return orig.apply(this, args);
     };
   }
-  addEventListener("error", (e) => rec("uncaught", e.error instanceof Error ? e.error.name + ": " + e.error.message : e.message + " @ " + e.filename + ":" + e.lineno), true);
+  addEventListener("error", (e) => e.target === window && rec("uncaught", e.error instanceof Error ? e.error.name + ": " + e.error.message : e.message + " @ " + e.filename + ":" + e.lineno), true);
   addEventListener("unhandledrejection", (e) => rec("unhandledrejection", fmt(e.reason)), true);
   addEventListener("securitypolicyviolation", (e) => rec("csp", "blocked " + (e.blockedURI || "inline") + " by " + e.violatedDirective), true);
 

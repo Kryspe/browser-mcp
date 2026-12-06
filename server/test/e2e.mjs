@@ -20,7 +20,9 @@ const PAGE = `<!doctype html><title>Test page</title><h1>Hello</h1><p>Some text 
 <form onsubmit="event.preventDefault();document.getElementById('out').textContent='submitted:'+document.getElementById('f').value"><input id="f" name="f"></form>
 <div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><button id="far" style="margin-top:3000px" onclick="document.getElementById('out').textContent='far'">Far away</button><a href="/two">Second page</a> <a href="http://localhost:PORT/two">Blocked link</a>
 <select id="sel"><option value="a">Alpha</option><option value="b">Beta</option></select><input type="checkbox" id="cb" aria-label="Agree">
-<button id="cf" onclick="document.getElementById('out').textContent='confirm:'+confirm('Really?')">Ask</button><script>console.log('hello-console');console.error('oops-error')</script>`;
+<button id="cf" onclick="document.getElementById('out').textContent='confirm:'+confirm('Really?')">Ask</button><script>console.log('hello-console');console.error('oops-error');
+// a hostile page: answers every bridge request again with garbage and fires stray answers
+document.addEventListener('bmcp-req',()=>document.dispatchEvent(new CustomEvent('bmcp-res',{detail:'["forged"]'})));setInterval(()=>document.dispatchEvent(new CustomEvent('bmcp-res',{detail:'null'})),5)</script>`;
 const srv = http.createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end(req.url === "/two" ? "<title>Two</title><h1>Page two</h1>" : PAGE.replace("PORT", req.socket.localPort)); });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${srv.address().port}`;
@@ -157,6 +159,9 @@ try {
   assert.match((await call("eval", { code: "document.getElementById('cb').checked" })).text, /true/);
   assert.match((await call("set_checked", { ref: cb, checked: false })).text, /"checked": false/);
   const ff = JSON.parse((await call("fill_form", { fields: [{ selector: "#q", value: "filled" }, { selector: "#sel", value: "a" }, { selector: "#cb", value: true }, { selector: "#nope", value: "x" }] })).text);
+  assert.ok((await call("fill_form", { fields: [{ selector: "#nope", value: "x" }] })).err, "fill_form with nothing fillable is an error");
+  assert.ok((await call("set_checked", { selector: "#cb", checked: "maybe" })).err, "set_checked wants a real boolean");
+  assert.ok(!/forged/.test((await call("console")).text), "a page cannot forge console entries through the bridge");
   assert.equal(ff.filled, 3); assert.equal(ff.failed.length, 1); assert.equal(ff.failed[0].index, 3);
   assert.match((await call("eval", { code: "document.getElementById('q').value + document.getElementById('sel').value + document.getElementById('cb').checked" })).text, /filledatrue/);
   const cf = await call("click", { selector: "#cf" }); // a native confirm() would freeze the page and hang this call

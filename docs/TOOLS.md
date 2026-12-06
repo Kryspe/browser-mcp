@@ -21,7 +21,7 @@ Targets: element tools take one of `ref` (from `snapshot`, like `e12`), `selecto
 | `wait` | `text?` or `selector?`, `timeoutMs?` (max 40000) | Returns whether it appeared |
 | `page_text` | `tabId?`, `maxChars?` | The readable text of the page, no refs: for articles and results. Use `snapshot` when you need to click |
 | `console` | `tabId?`, `limit?` (default 50), `level?`, `clear?` | What the page logged (log, info, warn, error, debug), uncaught errors, unhandled rejections and CSP violations. Recorded only for pages loaded after the extension started: reload an older tab |
-| `network` | `tabId?`, `filter?`, `failedOnly?`, `limit?` | Requests the tab made: method, URL **without query string**, type, status, duration. No headers or bodies. Last 300 per tab since the extension started (a Chromium service worker that restarts begins empty) |
+| `network` | `tabId?`, `filter?`, `failedOnly?`, `limit?` | Requests the tab made: method, URL **without query string**, type, status, duration. No headers or bodies. Last 300 per tab since the page loaded (a new page starts a new log); long token-like path segments and `;params` are masked (a Chromium service worker that restarts begins empty) |
 | `eval` | `code`, `tabId?` | Runs in the content-script world with full DOM access; page globals via `window.wrappedJSObject`. The last expression is the result, promises are awaited |
 
 ## Interacting (synthetic events)
@@ -76,7 +76,7 @@ Not covered: mouse movement or clicks at screen coordinates, so canvas widgets, 
 
 ## JavaScript dialogs
 
-While the agent works on a tab, `alert`, `confirm` and `prompt` are answered automatically instead of freezing the page: OK for alert, Cancel for confirm and prompt (never agreement to something you did not see). The result of the tool call lists them under `dialogs`. The moment you click or type in the page yourself, dialogs are yours again. Real (trusted) input also hands them back, so a dialog opened by a `trusted_*` action stays open. This needs the page-hook script, so it applies to pages loaded after the extension started.
+While the agent works on a tab, `alert`, `confirm` and `prompt` are answered automatically instead of freezing the page: OK for alert, Cancel for confirm and prompt (never agreement to something you did not see). The result of the tool call lists them under `dialogs`. The moment you click or type in the page yourself, dialogs are yours again. Real (trusted) input also hands them back, so a dialog opened by a `trusted_*` action stays open. This needs the page-hook script, so it applies to pages loaded after the extension started. Dialogs in iframes and `beforeunload` prompts are not handled.
 
 ## Show mode and quiet mode
 
