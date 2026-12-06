@@ -18,7 +18,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PAGE = `<!doctype html><title>Test page</title><h1>Hello</h1><p>Some text here.</p>
 <input id="q" placeholder="search"><button id="b" onclick="document.getElementById('out').textContent='clicked'">Press me</button>
 <form onsubmit="event.preventDefault();document.getElementById('out').textContent='submitted:'+document.getElementById('f').value"><input id="f" name="f"></form>
-<div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><button id="far" style="margin-top:3000px" onclick="document.getElementById('out').textContent='far'">Far away</button><a href="/two">Second page</a> <a href="http://localhost:PORT/two">Blocked link</a>`;
+<div id="ctx" oncontextmenu="document.getElementById('out').textContent='ctx';return false">menu target</div><div id="out">idle</div><button id="far" style="margin-top:3000px" onclick="document.getElementById('out').textContent='far'">Far away</button><a href="/two">Second page</a> <a href="http://localhost:PORT/two">Blocked link</a>
+<select id="sel"><option value="a">Alpha</option><option value="b">Beta</option></select><input type="checkbox" id="cb" aria-label="Agree">
+<button id="cf" onclick="document.getElementById('out').textContent='confirm:'+confirm('Really?')">Ask</button><script>console.log('hello-console');console.error('oops-error')</script>`;
 const srv = http.createServer((req, res) => { res.setHeader("content-type", "text/html"); res.end(req.url === "/two" ? "<title>Two</title><h1>Page two</h1>" : PAGE.replace("PORT", req.socket.localPort)); });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${srv.address().port}`;
@@ -99,7 +101,7 @@ try {
   assert.ok(!(await call("downloads")).err);
 
   // blocked sites (localhost is blocked through config.js of the test copy)
-  assert.match((await call("browsers")).text, /"extension": "0\.7\.0"/, "extension version reported");
+  assert.match((await call("browsers")).text, /"extension": "0\.8\.0"/, "extension version reported");
   await call("navigate", { url: base });
   const blk = await call("navigate", { url: base.replace("127.0.0.1", "localhost") });
   assert.ok(blk.err && /blocked/.test(blk.text), "navigate to blocked host must fail: " + blk.text);
@@ -112,6 +114,7 @@ try {
   const snapB = await call("snapshot");
   assert.ok(snapB.err && /blocked/.test(snapB.text), "snapshot of blocked tab refused: " + snapB.text);
   assert.ok((await call("eval", { code: "document.title" })).err, "eval on blocked tab refused");
+  for (const tool of ["console", "network", "page_text"]) assert.ok((await call(tool)).err, `${tool} on a blocked tab refused`);
   assert.ok(!(await call("tabs")).text.includes("localhost"), "tabs list must not reveal the blocked url");
   await call("navigate", { url: base });
 
@@ -136,6 +139,29 @@ try {
 
   const shot = await call("screenshot");
   assert.ok(shot.image && shot.image.data.length > 1000, "screenshot");
+
+  // console, network log, page text, form tools and dialogs
+  await call("navigate", { url: base + "/?secret=1" });
+  const cons = (await call("console")).text;
+  assert.match(cons, /hello-console/); assert.match(cons, /oops-error/);
+  assert.ok(!/hello-console/.test((await call("console", { level: "error" })).text), "level filter");
+  const net = (await call("network")).text;
+  assert.match(net, /"url": "http:\/\/127\.0\.0\.1:\d+\/"/, "network log lists the page"); assert.ok(!net.includes("secret=1"), "query string must not be logged");
+  assert.match((await call("page_text")).text, /Some text here/);
+  const snap2 = (await call("snapshot")).text;
+  assert.match((await call("select_option", { ref: ref(snap2, "select"), value: "Beta" })).text, /Beta/);
+  assert.match((await call("eval", { code: "document.getElementById('sel').value" })).text, /b/);
+  assert.ok((await call("select_option", { selector: "#sel", value: "Gamma" })).err, "unknown option is an error");
+  const cb = ref(snap2, "input type=checkbox");
+  assert.match((await call("set_checked", { ref: cb, checked: true })).text, /"checked": true/);
+  assert.match((await call("eval", { code: "document.getElementById('cb').checked" })).text, /true/);
+  assert.match((await call("set_checked", { ref: cb, checked: false })).text, /"checked": false/);
+  const ff = JSON.parse((await call("fill_form", { fields: [{ selector: "#q", value: "filled" }, { selector: "#sel", value: "a" }, { selector: "#cb", value: true }, { selector: "#nope", value: "x" }] })).text);
+  assert.equal(ff.filled, 3); assert.equal(ff.failed.length, 1); assert.equal(ff.failed[0].index, 3);
+  assert.match((await call("eval", { code: "document.getElementById('q').value + document.getElementById('sel').value + document.getElementById('cb').checked" })).text, /filledatrue/);
+  const cf = await call("click", { selector: "#cf" }); // a native confirm() would freeze the page and hang this call
+  assert.match(cf.text, /Really\?.*was answered Cancel automatically/); // the note is JSON-escaped inside the result
+  assert.match((await call("eval", { code: "document.getElementById('out').textContent" })).text, /confirm:false/);
   assert.match((await call("eval", { code: "1+1" })).text, /2/);
 
   // hardening: only http(s) URLs load, every spelling of a blocked host is blocked, no download-and-open

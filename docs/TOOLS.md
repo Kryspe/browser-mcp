@@ -19,6 +19,9 @@ Targets: element tools take one of `ref` (from `snapshot`, like `e12`), `selecto
 | `snapshot` | `tabId?`, `maxChars?` (1000-200000, default 20000) | Page as text. Interactive elements get `[eN]` refs. Refs stop working after navigation (the error says so): snapshot again |
 | `screenshot` | `tabId?`, `scale?` (0.2-1, default 0.7), `format?` (jpeg default, png) | Visible part of the tab; activates the tab first |
 | `wait` | `text?` or `selector?`, `timeoutMs?` (max 40000) | Returns whether it appeared |
+| `page_text` | `tabId?`, `maxChars?` | The readable text of the page, no refs: for articles and results. Use `snapshot` when you need to click |
+| `console` | `tabId?`, `limit?` (default 50), `level?`, `clear?` | What the page logged (log, info, warn, error, debug), uncaught errors, unhandled rejections and CSP violations. Recorded only for pages loaded after the extension started: reload an older tab |
+| `network` | `tabId?`, `filter?`, `failedOnly?`, `limit?` | Requests the tab made: method, URL **without query string**, type, status, duration. No headers or bodies. Last 300 per tab since the extension started (a Chromium service worker that restarts begins empty) |
 | `eval` | `code`, `tabId?` | Runs in the content-script world with full DOM access; page globals via `window.wrappedJSObject`. The last expression is the result, promises are awaited |
 
 ## Interacting (synthetic events)
@@ -27,6 +30,9 @@ Targets: element tools take one of `ref` (from `snapshot`, like `e12`), `selecto
 |---|---|---|
 | `click` | target, `double?`, `button?` (left, right) | Right click fires a `contextmenu` event, it does not open the browser's own menu |
 | `type` | `ref` or `selector`, `text`, `append?`, `submit?` | Replaces content unless `append`. `text` is the text to type here, not a locator. `submit` presses Enter |
+| `select_option` | `ref` or `selector`, `value` | Chooses an option of a `<select>` by value or visible text; unknown options list the available ones |
+| `set_checked` | `ref` or `selector`, `checked?` (default true) | Clicks only when the state differs, then verifies it. A radio button cannot be unchecked |
+| `fill_form` | `fields`: list of `{ ref or selector, value }` | Text fields are typed, selects choose an option, checkboxes and radios take true or false. A failing field does not stop the others: the result lists `failed` with the position |
 | `press` | `key`, optional target | e.g. `Enter`, `Escape`, `ArrowDown`, `Control+a` |
 | `scroll` | `direction` (up, down, top, bottom), `amount?` px, optional target | |
 | `hover` | target | Pointer-move events |
@@ -67,6 +73,10 @@ Not covered: mouse movement or clicks at screen coordinates, so canvas widgets, 
 - `screenshot` `scale` is honoured on Firefox only.
 - `back`/`forward` work on pages you reached by clicking, even though Chromium's own back button skips entries without a user gesture.
 - There is deliberately no file-upload tool.
+
+## JavaScript dialogs
+
+While the agent works on a tab, `alert`, `confirm` and `prompt` are answered automatically instead of freezing the page: OK for alert, Cancel for confirm and prompt (never agreement to something you did not see). The result of the tool call lists them under `dialogs`. The moment you click or type in the page yourself, dialogs are yours again. Real (trusted) input also hands them back, so a dialog opened by a `trusted_*` action stays open. This needs the page-hook script, so it applies to pages loaded after the extension started.
 
 ## Show mode and quiet mode
 

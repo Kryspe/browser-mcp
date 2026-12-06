@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
+Merged in the best ideas of a friend's `librewolf-mcp` (used with permission, reimplemented here; his unsigned install, token-in-URL, generic `browser_api` pass-through, request blocking/mocking, response bodies, window screenshots and real mouse were deliberately not taken).
+
+New tools
+- `console`: what the page logged, uncaught errors, unhandled rejections, CSP violations.
+- `network`: requests of a tab (method, URL without query string, type, status, duration). Observe only.
+- `page_text`, `select_option`, `set_checked`, `fill_form`.
+- JavaScript dialogs (`alert`/`confirm`/`prompt`) no longer freeze the page while the agent works: they are answered safely (OK, Cancel, Cancel) and reported in the result.
+
+Security and compatibility
+- A new script (`page-hook.js`) runs in every page's own world to do the console and dialog work. Pages can detect it and can tamper with or forge the console and dialog records. It exchanges only JSON strings with the extension and adds nothing to `window`.
+- New permission `webRequest` (observe only, no blocking). The log keeps origin and path, never query strings, headers or bodies, and blocked sites are left out.
+- Firefox needs 128 or newer (the page-world script). Updating from 0.7.x asks for the new permission once.
+- All new tab tools are refused on blocked sites and the extension's own pages like the others.
+
+Signing
 - Optional signed, self-updating Firefox extension: `node server/sign.mjs` (Mozilla unlisted signing, token-free build, `updates.json`), `update_url` in the Firefox manifest, docs/SIGNING.md.
 
 ## 0.7.0

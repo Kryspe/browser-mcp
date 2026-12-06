@@ -77,11 +77,15 @@ Details in [docs/SETUP.md](docs/SETUP.md#settings-blocked-sites-pause-and-log) a
 
 ## What the agent can do
 
-Page: `tabs open navigate go activate close snapshot click type press scroll hover drag wait screenshot eval`
+Page: `tabs open navigate go activate close snapshot page_text click type press scroll hover drag wait screenshot eval`
+Forms: `fill_form select_option set_checked`
+Debugging: `console network` (what the page logged, which requests it made)
 Browser data: `cookies history bookmarks downloads windows`
 Real input events (isTrusted=true): `trusted_type trusted_click trusted_key trusted_text` (Chromium everywhere, Firefox on Linux/niri)
 
 The central idea: `snapshot` returns the page as text with reference ids (`[e12] button "Sign in"`), and `click` / `type` take those ids. Details for every tool: [docs/TOOLS.md](docs/TOOLS.md).
+
+Some ideas here (dialog handling, console and network reading, form tools) come from a friend's `librewolf-mcp` project, used with permission and reimplemented for this architecture.
 
 ## Known limits
 

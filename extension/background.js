@@ -56,9 +56,9 @@ function paintBadge() {
 (B.action || B.browserAction).onClicked.addListener(async () => { await loadSettings(); saveSetting("paused", !setting.paused()); paintBadge(); });
 
 // Methods that act on one tab: refused when that tab shows a blocked site. tabs/tabinfo/activate/close only get redacted output.
-const TAB_METHODS = new Set(["snapshot", "click", "type", "press", "scroll", "hover", "drag", "wait", "focus", "screenshot", "eval", "go", "trusted"]);
+const TAB_METHODS = new Set(["snapshot", "click", "type", "press", "scroll", "hover", "drag", "wait", "focus", "screenshot", "eval", "go", "trusted", "console", "network", "page_text", "select_option", "set_checked", "fill_form"]);
 // These return page content: if the tab landed on a blocked site while they ran, the result is thrown away.
-const READ_METHODS = new Set(["snapshot", "eval", "screenshot", "wait"]);
+const READ_METHODS = new Set(["snapshot", "eval", "screenshot", "wait", "console", "network", "page_text"]);
 // Actions that load or store a URL: only absolute http(s) URLs (the extension's own settings page may be opened for the user).
 const needsWebUrl = (method, p) =>
   method === "open" || method === "navigate" ||
@@ -242,6 +242,18 @@ const H = {
   async hover(p) { const t = await resolveTab(p.tabId); return ask(t.id, Object.assign({ op: "hover" }, p)); },
   async drag(p) { const t = await resolveTab(p.tabId); return withState(t.id, await ask(t.id, Object.assign({ op: "drag" }, p))); },
   async wait(p) { const t = await resolveTab(p.tabId); return ask(t.id, Object.assign({ op: "wait" }, p)); },
+  async console(p) { const t = await resolveTab(p.tabId); return ask(t.id, Object.assign({ op: "console" }, p)); },
+  async page_text(p) { const t = await resolveTab(p.tabId); return ask(t.id, Object.assign({ op: "page_text" }, p)); },
+  async select_option(p) { const t = await resolveTab(p.tabId); return withState(t.id, await ask(t.id, Object.assign({ op: "select_option" }, p))); },
+  async set_checked(p) { const t = await resolveTab(p.tabId); return withState(t.id, await ask(t.id, Object.assign({ op: "set_checked" }, p))); },
+  async fill_form(p) { const t = await resolveTab(p.tabId); return withState(t.id, await ask(t.id, Object.assign({ op: "fill_form" }, p))); },
+  // Requests of one tab, newest last: method, path (no query string), type, status, duration. Never headers, bodies or query strings.
+  async network({ tabId, filter, limit = 100, failedOnly }) {
+    let list = (NET.get(tabId) || []).filter((e) => !blockedHost(e.url));
+    if (filter) list = list.filter((e) => e.url.includes(filter));
+    if (failedOnly) list = list.filter((e) => e.error || e.status >= 400);
+    return list.slice(-limit).map((e) => ({ time: new Date(e.t).toISOString().slice(11, 23), method: e.method, url: e.url, type: e.type, status: e.status, ms: e.ms, error: e.error, cached: e.cached }));
+  },
   // Activates the tab, optionally focuses an element in it, and reports the tab title so the server can find the OS window.
   async focus(p) {
     const t = await resolveTab(p.tabId);
@@ -316,6 +328,27 @@ const H = {
     return r === undefined ? "undefined" : r;
   },
 };
+
+/* ---------- network log (observe only) ----------
+   Kept in memory per tab: the last 300 requests, as origin + path only. A Chromium service worker that restarts starts with an empty log. */
+const NET = new Map(); // tabId -> entries
+const netOpen = new Map(); // requestId -> entry still waiting for its answer
+if (B.webRequest) {
+  const filter = { urls: ["http://*/*", "https://*/*"] };
+  const finish = (d, fn) => { const e = netOpen.get(d.requestId); if (e) { netOpen.delete(d.requestId); e.ms = Date.now() - e.t; fn(e); } };
+  B.webRequest.onBeforeRequest.addListener((d) => {
+    if (d.tabId < 0) return; // not a tab: includes this extension's own socket
+    let u; try { u = new URL(d.url); } catch { return; }
+    const e = { t: Date.now(), method: d.method, url: u.origin + u.pathname, type: d.type, status: null };
+    const list = NET.get(d.tabId) || NET.set(d.tabId, []).get(d.tabId);
+    list.push(e); if (list.length > 300) list.shift();
+    netOpen.set(d.requestId, e);
+    if (netOpen.size > 1000) netOpen.delete(netOpen.keys().next().value);
+  }, filter);
+  B.webRequest.onCompleted.addListener((d) => finish(d, (e) => { e.status = d.statusCode; if (d.fromCache) e.cached = true; }), filter);
+  B.webRequest.onErrorOccurred.addListener((d) => finish(d, (e) => { e.error = d.error; }), filter);
+  B.tabs.onRemoved.addListener((id) => NET.delete(id));
+}
 
 /* ---------- socket ---------- */
 let ws = null;
